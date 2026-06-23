@@ -1,0 +1,98 @@
+import { io, Socket } from 'socket.io-client';
+import { tokenStorage } from '../utils/tokenStorage';
+import type { ProctorStatus, ProctoringFlag } from '../types';
+
+let socket: Socket | null = null;
+
+export const socketService = {
+  connect(): Socket {
+    if (socket?.connected) return socket;
+
+    const stored = tokenStorage.get();
+    socket = io('/', {
+      auth:          { token: stored?.token },
+      transports:    ['websocket', 'polling'],
+      reconnection:  true,
+      reconnectionAttempts: 5,
+      reconnectionDelay:    1000,
+    });
+
+    const debug = (import.meta as any).env?.DEV ?? false;
+    socket.on('connect',       () => debug && console.info('[Socket] Connected'));
+    socket.on('disconnect',    (r) => debug && console.info('[Socket] Disconnected:', r));
+    socket.on('connect_error', (e) => console.error('[Socket] Error:', e.message));
+
+    return socket;
+  },
+
+  disconnect(): void {
+    socket?.disconnect();
+    socket = null;
+  },
+
+  // ── Student ──────────────────────────────────
+  joinExam(examId: string, attemptId: string): void {
+    socket?.emit('exam:join', { examId, attemptId });
+  },
+
+  sendHeartbeat(attemptId: string, status: ProctorStatus): void {
+    socket?.emit('proctor:heartbeat', { attemptId, status });
+  },
+
+  sendFlag(examId: string, attemptId: string, flag: Partial<ProctoringFlag>): void {
+    socket?.emit('proctor:flag', { examId, attemptId, flag });
+  },
+
+  submitExam(examId: string, attemptId: string, score: number): void {
+    socket?.emit('exam:submit', { examId, attemptId, score });
+  },
+
+  onWarning(cb: (data: { message: string; severity: string }) => void): void {
+    socket?.on('proctor:warning', cb);
+  },
+
+  onTerminated(cb: (data: { reason: string }) => void): void {
+    socket?.on('exam:terminated', cb);
+  },
+
+  // ── Admin ─────────────────────────────────────
+  joinProctorRoom(examId: string): void {
+    socket?.emit('proctor:join', { examId });
+  },
+
+  warnStudent(studentId: string, message: string, examId: string): void {
+    socket?.emit('admin:warn_student', { studentId, message, examId });
+  },
+
+  terminateStudent(studentId: string, examId: string, reason: string): void {
+    socket?.emit('admin:terminate', { studentId, examId, reason });
+  },
+
+  onProctorUpdate(cb: (data: { studentId: string; name: string; status: ProctorStatus }) => void): void {
+    socket?.on('proctor:update', cb);
+  },
+
+  onStudentJoin(cb: (data: { studentId: string; name: string }) => void): void {
+    socket?.on('proctor:student_join', cb);
+  },
+
+  onStudentLeave(cb: (data: { studentId: string; name: string }) => void): void {
+    socket?.on('proctor:student_leave', cb);
+  },
+
+  onFlag(cb: (data: { studentId: string; name: string; flag: ProctoringFlag }) => void): void {
+    socket?.on('proctor:flag', cb);
+  },
+
+  onSnapshot(cb: (data: Record<string, ProctorStatus>) => void): void {
+    socket?.on('proctor:snapshot', (d) => cb(d.snapshot));
+  },
+
+  off(event: string): void {
+    socket?.off(event);
+  },
+
+  getSocket(): Socket | null {
+    return socket;
+  },
+};

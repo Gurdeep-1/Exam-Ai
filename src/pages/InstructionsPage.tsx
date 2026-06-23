@@ -1,0 +1,166 @@
+import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { CheckCircle, Loader2, ShieldCheck, AlertCircle, Clock, FileText, Star } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { Button } from '../components/shared/Button';
+import { attemptService } from '../services/attemptService';
+
+type CheckState = 'checking' | 'ok' | 'error';
+
+interface Check { label: string; state: CheckState; }
+
+const RULES = [
+  { allow: true,  text: 'Ensure your camera and microphone are working and permitted.' },
+  { allow: true,  text: 'You must remain visible on camera throughout the exam.' },
+  { allow: false, text: 'Do not switch tabs or open other applications during the exam.' },
+  { allow: false, text: 'No other person should be visible in your camera frame.' },
+  { allow: false, text: 'Copy, paste, and right-click are disabled during the exam.' },
+  { allow: true,  text: 'Each question carries 4 marks. There is no negative marking.' },
+  { allow: true,  text: 'You can navigate between questions using the navigator panel.' },
+  { allow: true,  text: 'Results will be shown immediately after submission.' },
+];
+
+export function InstructionsPage() {
+  const { user }    = useAuth();
+  const navigate    = useNavigate();
+  const [agreed,    setAgreed]    = useState(false);
+  const [checks,    setChecks]    = useState<Check[]>([
+    { label: 'Camera', state: 'checking' },
+    { label: 'Microphone', state: 'checking' },
+    { label: 'Face detected', state: 'checking' },
+    { label: 'Connection', state: 'checking' },
+  ]);
+
+  // Simulate camera check
+  useEffect(() => {
+    checks.forEach((_, i) => {
+      setTimeout(() => {
+        setChecks(prev => prev.map((c, j) => j === i ? { ...c, state: 'ok' } : c));
+      }, 600 + i * 400);
+    });
+  }, []);
+
+  const allOk = checks.every(c => c.state === 'ok');
+
+  return (
+    <div className="min-h-screen bg-surface-2 dark:bg-surface-dark-2 font-sans py-10 px-4">
+      {/* Header */}
+      <div className="max-w-2xl mx-auto mb-6 flex items-center justify-between">
+        <button onClick={() => navigate('/')} className="flex items-center gap-2 text-gray-500 hover:text-brand-600 transition-colors text-sm font-medium">
+          ← Back
+        </button>
+        <div className="flex items-center gap-2">
+          <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-brand-600 to-indigo-500 flex items-center justify-center">
+            <span className="text-white font-sora font-black text-xs">E</span>
+          </div>
+          <span className="font-sora font-semibold text-gray-900 dark:text-white">Exam<strong className="text-brand-600">AI</strong></span>
+        </div>
+      </div>
+
+      <div className="max-w-2xl mx-auto space-y-4 page-enter">
+
+        {/* Exam header */}
+        <div className="card p-6 bg-gradient-to-br from-brand-50 to-indigo-50 dark:from-brand-900/20 dark:to-indigo-900/20 border-brand-100 dark:border-brand-800">
+          <div className="flex items-center gap-4">
+            <div className="w-12 h-12 rounded-xl bg-brand-600 flex items-center justify-center flex-shrink-0">
+              <FileText size={22} className="text-white" />
+            </div>
+            <div className="flex-1">
+              <h1 className="font-sora text-xl font-extrabold text-gray-900 dark:text-white">Physics Midterm</h1>
+              <p className="text-sm text-gray-500 mt-0.5">Grade 12 · June 6, 2026 · 10:00 AM</p>
+            </div>
+          </div>
+          <div className="flex gap-3 mt-4 flex-wrap">
+            {[['10 Questions', FileText], ['42 Minutes', Clock], ['40% to Pass', Star]].map(([label, Icon]) => (
+              <span key={label as string} className="flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-surface-dark/60 rounded-xl text-xs font-semibold text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-surface-dark-4">
+                {/* @ts-ignore */}
+                <Icon size={12} className="text-brand-600" /> {label}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* Rules */}
+        <div className="card p-6">
+          <h2 className="font-sora font-bold text-gray-900 dark:text-white mb-4">Instructions — Read carefully</h2>
+          <ul className="space-y-3">
+            {RULES.map((r, i) => (
+              <li key={i} className="flex items-start gap-3 text-sm text-gray-600 dark:text-gray-400">
+                {r.allow
+                  ? <CheckCircle size={15} className="text-green-500 flex-shrink-0 mt-0.5" />
+                  : <AlertCircle size={15} className="text-red-500 flex-shrink-0 mt-0.5" />}
+                <span dangerouslySetInnerHTML={{ __html: r.text.replace(/\b(camera|microphone|tab|copy|paste|right-click)\b/gi, '<strong>$&</strong>') }} />
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        {/* Camera check */}
+        <div className="card p-6">
+          <h2 className="font-sora font-bold text-gray-900 dark:text-white mb-4">System Check</h2>
+          <div className="grid grid-cols-2 gap-3">
+            {/* Camera preview */}
+            <div className="aspect-[4/3] bg-gradient-to-br from-gray-900 to-gray-800 rounded-xl flex items-center justify-center relative overflow-hidden">
+              <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-brand-500 to-indigo-500 text-white font-bold text-xl flex items-center justify-center">
+                {user?.name?.[0] ?? 'A'}
+              </div>
+              <div className="absolute top-2 left-2 flex items-center gap-1 bg-red-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-md">
+                <span className="w-1.5 h-1.5 bg-white rounded-full animate-pulse-dot" /> LIVE
+              </div>
+            </div>
+
+            {/* Check list */}
+            <div className="flex flex-col justify-center gap-2.5">
+              {checks.map(c => (
+                <div key={c.label} className="flex items-center gap-2.5 text-sm">
+                  {c.state === 'checking'
+                    ? <Loader2 size={15} className="text-gray-400 animate-spin" />
+                    : c.state === 'ok'
+                    ? <CheckCircle size={15} className="text-green-500" />
+                    : <AlertCircle size={15} className="text-red-500" />}
+                  <span className="text-gray-600 dark:text-gray-400">{c.label}</span>
+                  <span className={`ml-auto text-xs font-semibold ${c.state === 'ok' ? 'text-green-600' : c.state === 'checking' ? 'text-gray-400' : 'text-red-500'}`}>
+                    {c.state === 'checking' ? '…' : c.state === 'ok' ? 'Ready' : 'Failed'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Agree + Start */}
+        <div className="card p-5">
+          <label className="flex items-start gap-3 cursor-pointer">
+            <input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)}
+              className="mt-0.5 w-4 h-4 accent-brand-600 cursor-pointer flex-shrink-0" />
+            <span className="text-sm text-gray-600 dark:text-gray-400">
+              I have read and agree to the exam instructions and conduct rules. I understand that any violation will be recorded.
+            </span>
+          </label>
+        </div>
+
+        <div className="flex gap-3 justify-end">
+          <Button variant="secondary" onClick={() => navigate('/')}>Cancel</Button>
+          <Button
+            disabled={!agreed || !allOk}
+            onClick={async () => {
+              if (!agreed || !allOk) return;
+              try {
+                // Start attempt on server and navigate with attempt id
+                const examId = 'demo-exam-1';
+                const attempt = await attemptService.startAttempt(examId);
+                navigate(`/exam/${examId}?attemptId=${attempt.id}`);
+              } catch (err) {
+                // Fallback to client-only navigation on error
+                navigate('/exam/demo-exam-1');
+              }
+            }}
+            icon={<ShieldCheck size={14} />}
+          >
+            Start Exam
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

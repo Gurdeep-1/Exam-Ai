@@ -1,0 +1,180 @@
+import React, { createContext, useContext, useReducer, useEffect, useCallback } from 'react';
+import type { User, AuthState, LoginCredentials, AuthResponse, UserRole } from '../types';
+import { authService } from '../services/authService';
+import { tokenStorage } from '../utils/tokenStorage';
+
+// ── State ──────────────────────────────────────────────────
+type AuthAction =
+  | { type: 'LOGIN_START' }
+  | { type: 'LOGIN_SUCCESS'; payload: AuthResponse }
+  | { type: 'LOGIN_FAILURE'; payload: string }
+  | { type: 'LOGOUT' }
+  | { type: 'REFRESH_TOKEN'; payload: string }
+  | { type: 'UPDATE_USER'; payload: Partial<User> };
+
+const initialState: AuthState & { error: string | null } = {
+  user:            null,
+  token:           null,
+  isAuthenticated: false,
+  isLoading:       true,
+  error:           null,
+};
+
+function authReducer(state: typeof initialState, action: AuthAction): typeof initialState {
+  switch (action.type) {
+    case 'LOGIN_START':
+      return { ...state, isLoading: true, error: null };
+    case 'LOGIN_SUCCESS':
+      return {
+        ...state,
+        user:            action.payload.user,
+        token:           action.payload.token,
+        isAuthenticated: true,
+        isLoading:       false,
+        error:           null,
+      };
+    case 'LOGIN_FAILURE':
+      return { ...state, isLoading: false, error: action.payload, isAuthenticated: false };
+    case 'LOGOUT':
+      return { ...initialState, isLoading: false };
+    case 'REFRESH_TOKEN':
+      return { ...state, token: action.payload };
+    case 'UPDATE_USER':
+      return { ...state, user: state.user ? { ...state.user, ...action.payload } : null };
+    default:
+      return state;
+  }
+}
+
+// ── Context ────────────────────────────────────────────────
+type AuthContextValue = typeof initialState & {
+  login:       (credentials: LoginCredentials) => Promise<void>;
+  logout:      () => void;
+  refreshToken:() => Promise<void>;
+  updateUser:  (data: Partial<User>) => void;
+  hasRole:     (role: UserRole | UserRole[]) => boolean;
+};
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+// ── Provider ───────────────────────────────────────────────
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [state, dispatch] = useReducer(authReducer, initialState);
+
+  // Rehydrate from storage on mount
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      const stored = tokenStorage.get();
+      if (stored?.token && stored?.user) {
+        if (!mounted) return;
+        dispatch({
+          type: 'LOGIN_SUCCESS',
+          payload: { user: stored.user, token: stored.token, refreshToken: stored.refreshToken ?? '' },
+        });
+        return;
+      }
+
+      // Try session rehydration using stored user + refresh token (sessionStorage)
+      try {
+        const userJson = sessionStorage.getItem('examai_user');
+        const refreshToken = sessionStorage.getItem('examai_refresh');
+        if (userJson && refreshToken) {
+          const user = JSON.parse(userJson);
+          // Exchange refresh token for a fresh access token
+          try {
+            const resp = await authService.refresh(refreshToken);
+            if (!mounted) return;
+            const auth = { user, token: resp.token, refreshToken: resp.refreshToken ?? refreshToken };
+            tokenStorage.set(auth);
+            dispatch({ type: 'LOGIN_SUCCESS', payload: auth });
+            return;
+          } catch {
+            // fallthrough to logout
+          }
+        }
+      } catch {
+        // ignore storage parse errors
+      }
+
+      if (!mounted) return;
+      dispatch({ type: 'LOGOUT' });
+    })();
+    return () => { mounted = false; };
+  }, []);
+
+  // Auto-refresh token 5 minutes before expiry
+  useEffect(() => {
+    if (!state.token) return;
+    const payload = parseJwt(state.token);
+    if (!payload?.exp) return;
+    const expVal = typeof payload.exp === 'number' ? payload.exp : Number(payload.exp);
+    if (Number.isNaN(expVal)) { logout(); return; }
+    const msUntilRefresh = expVal * 1000 - Date.now() - 5 * 60 * 1000;
+    if (msUntilRefresh <= 0) { logout(); return; }
+    const timer = setTimeout(refreshToken, msUntilRefresh);
+    return () => clearTimeout(timer);
+  }, [state.token]);
+
+  const login = useCallback(async (credentials: LoginCredentials) => {
+    dispatch({ type: 'LOGIN_START' });
+    try {
+      const response = await authService.login(credentials);
+      tokenStorage.set(response);
+      dispatch({ type: 'LOGIN_SUCCESS', payload: response });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Login failed';
+      dispatch({ type: 'LOGIN_FAILURE', payload: msg });
+      throw err;
+    }
+  }, []);
+
+  const logout = useCallback(() => {
+    authService.logout().catch(() => {});
+    tokenStorage.clear();
+    dispatch({ type: 'LOGOUT' });
+  }, []);
+
+  const refreshToken = useCallback(async () => {
+    try {
+      const stored = tokenStorage.get();
+      if (!stored?.refreshToken) { logout(); return; }
+      const { token } = await authService.refresh(stored.refreshToken);
+      tokenStorage.updateToken(token);
+      dispatch({ type: 'REFRESH_TOKEN', payload: token });
+    } catch {
+      logout();
+    }
+  }, [logout]);
+
+  const updateUser = useCallback((data: Partial<User>) => {
+    dispatch({ type: 'UPDATE_USER', payload: data });
+  }, []);
+
+  const hasRole = useCallback((role: UserRole | UserRole[]) => {
+    if (!state.user) return false;
+    const roles = Array.isArray(role) ? role : [role];
+    return roles.includes(state.user.role);
+  }, [state.user]);
+
+  return (
+    <AuthContext.Provider value={{ ...state, login, logout, refreshToken, updateUser, hasRole }}>
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+// ── Hook ───────────────────────────────────────────────────
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth must be used within AuthProvider');
+  return ctx;
+}
+
+// ── Utility ────────────────────────────────────────────────
+function parseJwt(token: string): Record<string, unknown> | null {
+  try {
+    const base64 = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(atob(base64));
+  } catch { return null; }
+}
