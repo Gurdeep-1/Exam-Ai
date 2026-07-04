@@ -7,15 +7,14 @@
  "scripts": {
   "dev": "concurrently \"npm run server:dev\" \"npm run client:dev\"",
   "client:dev": "vite",
-  "client:build": "tsc && vite build",
-  "postinstall": "npm install vite @vitejs/plugin-react --no-save",
+  "client:build": "tsc && npx vite build",
   "server:dev": "nodemon server/index.js",
   "server:start": "node server/index.js",
 
   "start": "node server/index.js",
 
   "build": "npm run client:build",
-  "preview": "vite preview",
+  "preview": "npx vite preview",
   "lint": "eslint src --ext .ts,.tsx",
   "test": "vitest"
 },
