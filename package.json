@@ -4,18 +4,21 @@
   "private": true,
   "type": "module",
   "description": "ExamAI — Secure Online Examination Platform",
-  "scripts": {
-    "dev": "concurrently \"npm run server:dev\" \"npm run client:dev\"",
-    "client:dev": "vite",
-    "client:build": "tsc && vite build",
-    "server:dev": "nodemon server/index.js",
-    "server:start": "node server/index.js",
-    "build": "npm run client:build",
-    "preview": "vite preview",
-    "lint": "eslint src --ext .ts,.tsx",
-    "test": "vitest"
-  },
-  "dependencies": {
+ "scripts": {
+  "dev": "concurrently \"npm run server:dev\" \"npm run client:dev\"",
+  "client:dev": "vite",
+  "client:build": "tsc && vite build",
+  "server:dev": "nodemon server/index.js",
+  "server:start": "node server/index.js",
+
+  "start": "node server/index.js",
+
+  "build": "npm run client:build",
+  "preview": "vite preview",
+  "lint": "eslint src --ext .ts,.tsx",
+  "test": "vitest"
+},
+"dependencies": {
     "axios": "^1.6.0",
     "bcryptjs": "^2.4.3",
     "clsx": "^2.0.0",
