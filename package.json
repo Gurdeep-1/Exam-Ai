@@ -13,7 +13,7 @@
 
   "start": "node server/index.js",
 
-  "build": "npm install && npm run client:build",
+  "build": "npm install --include=dev && npm run client:build",
   "preview": "npx vite preview",
   "lint": "eslint src --ext .ts,.tsx",
   "test": "vitest"
