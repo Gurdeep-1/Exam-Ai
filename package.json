@@ -8,6 +8,7 @@
   "dev": "concurrently \"npm run server:dev\" \"npm run client:dev\"",
   "client:dev": "vite",
   "client:build": "tsc && vite build",
+  "postinstall": "npm install vite @vitejs/plugin-react --no-save",
   "server:dev": "nodemon server/index.js",
   "server:start": "node server/index.js",
 
