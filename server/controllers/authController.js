@@ -4,6 +4,11 @@ import crypto from 'crypto';
 import { AppError } from '../middleware/errorHandler.js';
 import { logger }   from '../utils/logger.js';
 
+const JWT_SECRET = process.env.JWT_SECRET || 'examai_dev_secret';
+const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'examai_refresh_dev_secret';
+const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '15m';
+const JWT_REFRESH_EXPIRES_IN = process.env.JWT_REFRESH_EXPIRES_IN || '7d';
+
 // In-memory user store for demo (replace with MongoDB User model in production)
 const DEMO_USERS = [
   { id: 'admin-1', name: 'Admin User', email: 'admin@examai.in', role: 'admin',
@@ -17,16 +22,16 @@ const DEMO_USERS = [
 function signAccessToken(user) {
   return jwt.sign(
     { id: user.id, name: user.name, email: user.email, role: user.role, rollNumber: user.rollNumber },
-    process.env.JWT_SECRET,
-    { expiresIn: process.env.JWT_EXPIRES_IN || '15m' }
+    JWT_SECRET,
+    { expiresIn: JWT_EXPIRES_IN }
   );
 }
 
 function signRefreshToken(userId) {
   return jwt.sign(
     { id: userId, type: 'refresh' },
-    process.env.JWT_REFRESH_SECRET,
-    { expiresIn: process.env.JWT_REFRESH_EXPIRES_IN || '7d' }
+    JWT_REFRESH_SECRET,
+    { expiresIn: JWT_REFRESH_EXPIRES_IN }
   );
 }
 

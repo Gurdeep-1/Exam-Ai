@@ -2,11 +2,7 @@ import mongoose from 'mongoose';
 import { logger } from './logger.js';
 
 export async function connectDB() {
-  const uri = process.env.MONGODB_URI || 'mongodb://localhost:27017/examai';
-
-  // Temporary debug logs
-  console.log("MONGODB_URI exists:", !!process.env.MONGODB_URI);
-  console.log("URI starts with:", process.env.MONGODB_URI?.substring(0, 25));
+  const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/examai';
 
   try {
     await mongoose.connect(uri, {

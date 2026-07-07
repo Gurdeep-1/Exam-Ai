@@ -1,18 +1,26 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { Eye, EyeOff, Shield, Zap, Lock } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import type { UserRole } from '../types';
 
 interface FormValues { email: string; password: string; }
+interface LocationState { role?: 'student' | 'admin' }
 
 export function LoginPage() {
   const { login } = useAuth();
   const navigate  = useNavigate();
+  const location  = useLocation();
   const [role,      setRole]      = useState<'student' | 'admin'>('student');
   const [showPass,  setShowPass]  = useState(false);
   const [serverErr, setServerErr] = useState('');
+
+  // Initialize role from navigation state if provided
+  useEffect(() => {
+    const state = (location.state as LocationState | null);
+    if (state?.role) setRole(state.role);
+  }, [location.state]);
 
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<FormValues>();
 
@@ -63,15 +71,15 @@ export function LoginPage() {
               {role === 'student' ? 'Email / Roll Number' : 'Admin Email'}
             </label>
             <input
-              type="email"
-              autoComplete="email"
-              placeholder={role === 'student' ? 'you@college.edu' : 'admin@institution.edu'}
+              type="text"
+              autoComplete={role === 'admin' ? 'email' : 'username'}
+              placeholder={role === 'student' ? 'you@college.edu or roll number' : 'admin@institution.edu'}
               className={`w-full px-4 py-2.5 rounded-xl border text-sm bg-white dark:bg-surface-dark-3 text-gray-900 dark:text-white transition-shadow outline-none
                 focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500
                 ${errors.email ? 'border-red-400' : 'border-gray-200 dark:border-surface-dark-4'}`}
               {...register('email', {
-                required: 'Email is required',
-                pattern: { value: /^\S+@\S+\.\S+$/, message: 'Invalid email' },
+                required: role === 'admin' ? 'Email is required' : 'Email or roll number is required',
+                pattern: role === 'admin' ? { value: /^\S+@\S+\.\S+$/, message: 'Invalid email' } : undefined,
               })}
             />
             {errors.email && <p className="mt-1 text-xs text-red-500">{errors.email.message}</p>}

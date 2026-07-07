@@ -24,7 +24,7 @@
 @layer components {
   /* Cards */
   .card {
-    @apply bg-white dark:bg-surface-dark rounded-xl2 border border-gray-200 dark:border-surface-dark-4 shadow-card;
+    @apply bg-white dark:bg-surface-dark rounded-xl border border-gray-200 dark:border-surface-dark-4 shadow-card;
   }
   .card-hover {
     @apply card transition-all duration-200 hover:shadow-panel hover:-translate-y-0.5 cursor-pointer;

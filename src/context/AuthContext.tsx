@@ -64,43 +64,68 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Rehydrate from storage on mount
   useEffect(() => {
     let mounted = true;
-    (async () => {
-      const stored = tokenStorage.get();
-      if (stored?.token && stored?.user) {
-        if (!mounted) return;
-        dispatch({
-          type: 'LOGIN_SUCCESS',
-          payload: { user: stored.user, token: stored.token, refreshToken: stored.refreshToken ?? '' },
-        });
-        return;
-      }
-
-      // Try session rehydration using stored user + refresh token (sessionStorage)
-      try {
-        const userJson = sessionStorage.getItem('examai_user');
-        const refreshToken = sessionStorage.getItem('examai_refresh');
-        if (userJson && refreshToken) {
-          const user = JSON.parse(userJson);
-          // Exchange refresh token for a fresh access token
-          try {
-            const resp = await authService.refresh(refreshToken);
-            if (!mounted) return;
-            const auth = { user, token: resp.token, refreshToken: resp.refreshToken ?? refreshToken };
-            tokenStorage.set(auth);
-            dispatch({ type: 'LOGIN_SUCCESS', payload: auth });
-            return;
-          } catch {
-            // fallthrough to logout
-          }
-        }
-      } catch {
-        // ignore storage parse errors
-      }
-
+    const timeout = setTimeout(() => {
       if (!mounted) return;
+      // Safety timeout: if rehydration takes too long, just logout
+      console.warn('[Auth] Rehydration timeout, logging out');
       dispatch({ type: 'LOGOUT' });
+    }, 5000);
+
+    (async () => {
+      try {
+        const stored = tokenStorage.get();
+        if (stored?.token && stored?.user) {
+          if (!mounted) return;
+          console.log('[Auth] Rehydrating from memory store');
+          dispatch({
+            type: 'LOGIN_SUCCESS',
+            payload: { user: stored.user, token: stored.token, refreshToken: stored.refreshToken ?? '' },
+          });
+          clearTimeout(timeout);
+          return;
+        }
+
+        // Try session rehydration using stored user + refresh token (sessionStorage)
+        try {
+          const userJson = sessionStorage.getItem('examai_user');
+          const refreshToken = sessionStorage.getItem('examai_refresh');
+          if (userJson && refreshToken) {
+            const user = JSON.parse(userJson);
+            console.log('[Auth] Attempting session rehydration with refresh token');
+            // Exchange refresh token for a fresh access token
+            try {
+              const resp = await authService.refresh(refreshToken);
+              if (!mounted) return;
+              const auth = { user, token: resp.token, refreshToken: resp.refreshToken ?? refreshToken };
+              tokenStorage.set(auth);
+              dispatch({ type: 'LOGIN_SUCCESS', payload: auth });
+              clearTimeout(timeout);
+              return;
+            } catch (e) {
+              console.warn('[Auth] Session refresh failed:', (e as Error).message);
+              // fallthrough to logout
+            }
+          }
+        } catch (e) {
+          console.warn('[Auth] Session storage error:', (e as Error).message);
+        }
+
+        if (!mounted) return;
+        console.log('[Auth] No session found, logging out');
+        dispatch({ type: 'LOGOUT' });
+        clearTimeout(timeout);
+      } catch (err) {
+        console.error('[Auth] Rehydration error:', err);
+        if (mounted) {
+          dispatch({ type: 'LOGOUT' });
+          clearTimeout(timeout);
+        }
+      }
     })();
-    return () => { mounted = false; };
+    return () => { 
+      mounted = false;
+      clearTimeout(timeout);
+    };
   }, []);
 
   // Auto-refresh token 5 minutes before expiry

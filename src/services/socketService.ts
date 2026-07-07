@@ -17,7 +17,7 @@ export const socketService = {
       reconnectionDelay:    1000,
     });
 
-    const debug = (import.meta as any).env?.DEV ?? false;
+    const debug = (import.meta as { env?: { DEV?: boolean } }).env?.DEV ?? false;
     socket.on('connect',       () => debug && console.info('[Socket] Connected'));
     socket.on('disconnect',    (r) => debug && console.info('[Socket] Disconnected:', r));
     socket.on('connect_error', (e) => console.error('[Socket] Error:', e.message));

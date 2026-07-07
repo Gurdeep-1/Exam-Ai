@@ -40,9 +40,9 @@ export function HomePage() {
               className="px-4 py-2 text-sm font-semibold text-gray-600 hover:text-brand-600 transition-colors">
               Login
             </button>
-            <button onClick={() => navigate('/admin')}
+            <button onClick={() => navigate('/login', { state: { role: 'admin' } })}
               className="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold rounded-xl transition-all shadow-[0_2px_8px_rgba(37,99,235,0.3)] hover:shadow-[0_4px_16px_rgba(37,99,235,0.4)]">
-              Admin Dashboard →
+              Admin Login →
             </button>
           </div>
         </div>
@@ -64,7 +64,7 @@ export function HomePage() {
               ExamAI is a full-stack exam platform built with a proper multi-file architecture — React, TypeScript, Express, Socket.IO, JWT auth, Mongoose, and Tailwind CSS.
             </p>
             <div className="flex gap-3 flex-wrap">
-              <button onClick={() => navigate('/admin')}
+              <button onClick={() => navigate('/login', { state: { role: 'admin' } })}
                 className="flex items-center gap-2 px-6 py-3 bg-brand-600 hover:bg-brand-700 text-white font-semibold rounded-xl transition-all shadow-[0_4px_20px_rgba(37,99,235,0.35)] hover:shadow-[0_8px_32px_rgba(37,99,235,0.45)] hover:-translate-y-0.5">
                 Open Admin Panel <ArrowRight size={15} />
               </button>
@@ -137,7 +137,7 @@ export function HomePage() {
             ))}
           </div>
           <div className="flex gap-3 justify-center mt-10">
-            <button onClick={() => navigate('/admin')} className="px-6 py-3 bg-brand-600 hover:bg-brand-700 text-white font-semibold rounded-xl transition-all">
+            <button onClick={() => navigate('/login', { state: { role: 'admin' } })} className="px-6 py-3 bg-brand-600 hover:bg-brand-700 text-white font-semibold rounded-xl transition-all">
               Open Admin Panel →
             </button>
             <button onClick={() => navigate('/login')} className="px-6 py-3 bg-white/10 hover:bg-white/15 text-white font-semibold rounded-xl transition-all border border-white/20">

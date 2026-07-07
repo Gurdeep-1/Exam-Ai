@@ -4,6 +4,8 @@
 import jwt    from 'jsonwebtoken';
 import { logger } from '../utils/logger.js';
 
+const JWT_SECRET = process.env.JWT_SECRET || 'examai_dev_secret';
+
 // Track active sessions: examId → Set<socketId>
 const examRooms   = new Map();
 // Track student statuses: studentId → ProctorStatus
@@ -16,7 +18,7 @@ export function registerSockets(io) {
     const token = socket.handshake.auth?.token || socket.handshake.headers?.authorization?.slice(7);
     if (!token) return next(new Error('Authentication required'));
     try {
-      socket.user = jwt.verify(token, process.env.JWT_SECRET);
+      socket.user = jwt.verify(token, JWT_SECRET);
       next();
     } catch {
       next(new Error('Invalid token'));
@@ -126,6 +128,7 @@ export function registerSockets(io) {
             });
           }
         });
+        studentStatuses.delete(userId);
       }
     });
   });

@@ -4,6 +4,8 @@
 import jwt from 'jsonwebtoken';
 import { AppError } from './errorHandler.js';
 
+const JWT_SECRET = process.env.JWT_SECRET || 'examai_dev_secret';
+
 /**
  * Verify JWT and attach decoded user to req.user
  */
@@ -15,10 +17,7 @@ export function authenticate(req, res, next) {
     }
 
     const token = authHeader.slice(7);
-    const secret = process.env.JWT_SECRET;
-    if (!secret) throw new AppError('JWT secret not configured', 500, 'CONFIG_ERROR');
-
-    const decoded = jwt.verify(token, secret);
+    const decoded = jwt.verify(token, JWT_SECRET);
     req.user = decoded;
     next();
   } catch (err) {
@@ -54,8 +53,8 @@ export function optionalAuth(req, _res, next) {
   const authHeader = req.headers['authorization'];
   if (!authHeader?.startsWith('Bearer ')) return next();
   try {
-    const token   = authHeader.slice(7);
-    req.user = jwt.verify(token, process.env.JWT_SECRET);
+    const token = authHeader.slice(7);
+    req.user = jwt.verify(token, JWT_SECRET);
   } catch { /* ignore */ }
   next();
 }

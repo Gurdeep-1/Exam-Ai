@@ -21,12 +21,8 @@ api.interceptors.request.use(
       config.headers['Authorization'] = `Bearer ${stored.token}`;
     }
     // Add request ID for tracing (use global crypto when available)
-    try {
-      const rand = (globalThis as any).crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2,9)}`;
-      config.headers['X-Request-ID'] = rand;
-    } catch {
-      config.headers['X-Request-ID'] = `${Date.now()}-${Math.random().toString(36).slice(2,9)}`;
-    }
+    const rand = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2,9)}`;
+    config.headers['X-Request-ID'] = rand;
     return config;
   },
   (error) => Promise.reject(error)

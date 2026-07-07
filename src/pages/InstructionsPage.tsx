@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CheckCircle, Loader2, ShieldCheck, AlertCircle, Clock, FileText, Star } from 'lucide-react';
+import { CheckCircle, Loader2, ShieldCheck, AlertCircle, Clock, FileText, Star, type LucideIcon } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { Button } from '../components/shared/Button';
 import { attemptService } from '../services/attemptService';
@@ -42,6 +42,12 @@ export function InstructionsPage() {
 
   const allOk = checks.every(c => c.state === 'ok');
 
+  const examHighlights: [string, LucideIcon][] = [
+    ['10 Questions', FileText],
+    ['42 Minutes', Clock],
+    ['40% to Pass', Star],
+  ];
+
   return (
     <div className="min-h-screen bg-surface-2 dark:bg-surface-dark-2 font-sans py-10 px-4">
       {/* Header */}
@@ -71,9 +77,8 @@ export function InstructionsPage() {
             </div>
           </div>
           <div className="flex gap-3 mt-4 flex-wrap">
-            {[['10 Questions', FileText], ['42 Minutes', Clock], ['40% to Pass', Star]].map(([label, Icon]) => (
-              <span key={label as string} className="flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-surface-dark/60 rounded-xl text-xs font-semibold text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-surface-dark-4">
-                {/* @ts-ignore */}
+            {examHighlights.map(([label, Icon]) => (
+              <span key={label} className="flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-surface-dark/60 rounded-xl text-xs font-semibold text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-surface-dark-4">
                 <Icon size={12} className="text-brand-600" /> {label}
               </span>
             ))}
