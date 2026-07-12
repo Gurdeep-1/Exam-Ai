@@ -18,6 +18,7 @@ import { HomePage }         from './pages/HomePage';
 
 // Shared components
 import { LoadingScreen }    from './components/shared/LoadingScreen';
+import { ToastProvider }    from './components/shared/Toast';
 
 function ProtectedRoute({ children, roles }: { children: React.ReactNode; roles?: string[] }) {
   const { isAuthenticated, isLoading, user } = useAuth();
@@ -77,7 +78,9 @@ export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <AppRoutes />
+        <ToastProvider>
+          <AppRoutes />
+        </ToastProvider>
       </AuthProvider>
     </BrowserRouter>
   );

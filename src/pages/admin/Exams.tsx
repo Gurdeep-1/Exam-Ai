@@ -1,19 +1,38 @@
-import { useState } from 'react';
-import { Plus, Trash2, FileText } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Plus, Trash2, FileText, Loader2 } from 'lucide-react';
 import { Button } from '../../components/shared/Button';
 import { Badge } from '../../components/shared/Badge';
 import { Modal } from '../../components/shared/Modal';
 import { useToast } from '../../components/shared/Toast';
-
-const EXAMS = [
-  { id: '1', title: 'Physics Midterm',    subject: 'Grade 12 · Physics',  questions: 25, duration: 60,  date: 'Jun 6, 2026',  status: 'live' as const },
-  { id: '2', title: 'Mathematics Quiz',   subject: 'Grade 11 · Math',     questions: 20, duration: 45,  date: 'Jun 6, 2026',  status: 'live' as const },
-  { id: '3', title: 'Chemistry Final',    subject: 'Grade 12 · Chemistry',questions: 40, duration: 90,  date: 'Jun 5, 2026',  status: 'ended' as const },
-  { id: '4', title: 'English Literature', subject: 'Grade 10 · English',  questions: 30, duration: 75,  date: 'Jun 8, 2026',  status: 'draft' as const },
-  { id: '5', title: 'Biology Unit Test',  subject: 'Grade 11 · Biology',  questions: 15, duration: 30,  date: 'Jun 10, 2026', status: 'draft' as const },
-];
+import { examService } from '../../services/examService';
+import type { ExamSummary } from '../../types';
 
 interface QuestionDraft { id: string; text: string; options: string[]; correct: number; }
+
+interface ExamDraft {
+  title: string;
+  subject: string;
+  grade: string;
+  duration: number;
+  scheduledAt: string;
+  passingMarks: number;
+  totalMarks: number;
+}
+
+const emptyDraft: ExamDraft = {
+  title: 'Physics Midterm 2026',
+  subject: 'Physics',
+  grade: 'Grade 12 A',
+  duration: 60,
+  scheduledAt: '2026-06-06T14:00',
+  passingMarks: 40,
+  totalMarks: 100,
+};
+
+const starterQuestions: QuestionDraft[] = [
+  { id: '1', text: "What is Newton's Second Law?", options: ['F=ma', 'E=mc²', 'v=u+at', 'P=mv'], correct: 0 },
+  { id: '2', text: 'Which is a vector quantity?', options: ['Temperature', 'Velocity', 'Mass', 'Time'], correct: 1 },
+];
 
 function QuestionBuilder({ questions, setQuestions }: {
   questions: QuestionDraft[];
@@ -76,16 +95,107 @@ function QuestionBuilder({ questions, setQuestions }: {
   );
 }
 
-export function ExamsPage() {
-  const { success } = useToast();
-  const [open,      setOpen]      = useState(false);
-  const [questions, setQuestions] = useState<QuestionDraft[]>([
-    { id: '1', text: "What is Newton's Second Law?",  options: ['F=ma','E=mc²','v=u+at','P=mv'],    correct: 0 },
-    { id: '2', text: 'Which is a vector quantity?',   options: ['Temperature','Velocity','Mass','Time'], correct: 1 },
-  ]);
+function formatDate(date: string | Date | undefined) {
+  if (!date) return '—';
+  return new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(date));
+}
 
-  const handleSave = () => { setOpen(false); success('Exam saved as draft'); };
-  const handlePublish = () => { setOpen(false); success('Exam published successfully'); };
+function statusVariant(status: ExamSummary['status']) {
+  if (status === 'live') return 'live';
+  if (status === 'draft') return 'draft';
+  if (status === 'ended') return 'ended';
+  if (status === 'scheduled') return 'blue';
+  return 'gray';
+}
+
+export function ExamsPage() {
+  const { success, error } = useToast();
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [exams, setExams] = useState<ExamSummary[]>([]);
+  const [draft, setDraft] = useState<ExamDraft>(emptyDraft);
+  const [questions, setQuestions] = useState<QuestionDraft[]>(starterQuestions);
+
+  const loadExams = async () => {
+    try {
+      setLoading(true);
+      const page = await examService.getExams({ page: 1, limit: 100 });
+      setExams(page.data);
+    } catch (err) {
+      error(err instanceof Error ? err.message : 'Unable to load exams');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadExams();
+  }, []);
+
+  const resetEditor = () => {
+    setDraft(emptyDraft);
+    setQuestions(starterQuestions);
+  };
+
+  const handleSave = async () => {
+    try {
+      setSaving(true);
+      const payload = {
+        ...draft,
+        scheduledAt: new Date(draft.scheduledAt),
+        questions: questions.map(q => ({
+          text: q.text,
+          marks: 4,
+          difficulty: 'medium',
+          options: q.options.map((option, idx) => ({
+            text: option,
+            isCorrect: idx === q.correct,
+          })),
+        })),
+      } as Parameters<typeof examService.createExam>[0];
+
+      await examService.createExam(payload);
+      success('Exam saved as draft');
+      setOpen(false);
+      resetEditor();
+      await loadExams();
+    } catch (err) {
+      error(err instanceof Error ? err.message : 'Unable to save exam');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handlePublish = async () => {
+    try {
+      setSaving(true);
+      const payload = {
+        ...draft,
+        scheduledAt: new Date(draft.scheduledAt),
+        questions: questions.map(q => ({
+          text: q.text,
+          marks: 4,
+          difficulty: 'medium',
+          options: q.options.map((option, idx) => ({
+            text: option,
+            isCorrect: idx === q.correct,
+          })),
+        })),
+      } as Parameters<typeof examService.createExam>[0];
+
+      const created = await examService.createExam(payload);
+      await examService.publishExam(created.id);
+      success('Exam published successfully');
+      setOpen(false);
+      resetEditor();
+      await loadExams();
+    } catch (err) {
+      error(err instanceof Error ? err.message : 'Unable to publish exam');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <div className="space-y-5 page-enter">
@@ -94,44 +204,57 @@ export function ExamsPage() {
           <h1 className="text-2xl font-sora font-extrabold text-gray-900 dark:text-white">Exams</h1>
           <p className="text-sm text-gray-500 mt-0.5">Create, schedule and manage all examinations</p>
         </div>
-        <Button icon={<Plus size={14} />} onClick={() => setOpen(true)}>Create Exam</Button>
+        <Button icon={<Plus size={14} />} onClick={() => { resetEditor(); setOpen(true); }}>Create Exam</Button>
       </div>
 
       <div className="card overflow-hidden">
         <table className="table-base">
-          <thead><tr><th>Exam</th><th>Questions</th><th>Duration</th><th>Scheduled</th><th>Status</th><th></th></tr></thead>
+          <thead><tr><th>Exam</th><th>Grade</th><th>Duration</th><th>Scheduled</th><th>Status</th><th></th></tr></thead>
           <tbody>
-            {EXAMS.map(e => (
-              <tr key={e.id}>
-                <td><div className="flex items-center gap-2.5"><div className="w-8 h-8 rounded-lg bg-brand-50 dark:bg-brand-900/20 flex items-center justify-center"><FileText size={14} className="text-brand-600" /></div><div><p className="font-medium text-gray-900 dark:text-white">{e.title}</p><p className="text-xs text-gray-400">{e.subject}</p></div></div></td>
-                <td>{e.questions} MCQs</td>
-                <td>{e.duration} min</td>
-                <td>{e.date}</td>
-                <td><Badge variant={e.status} dot={e.status === 'live'}>{e.status.charAt(0).toUpperCase() + e.status.slice(1)}</Badge></td>
-                <td><Button variant="secondary" size="sm" onClick={() => setOpen(true)}>{e.status === 'ended' ? 'View' : 'Edit'}</Button></td>
+            {loading ? (
+              <tr>
+                <td colSpan={6} className="text-center py-8">
+                  <span className="inline-flex items-center gap-2 text-sm text-gray-500">
+                    <Loader2 size={14} className="animate-spin" /> Loading exams...
+                  </span>
+                </td>
               </tr>
-            ))}
+            ) : exams.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="text-center py-8 text-sm text-gray-500">No exams found yet.</td>
+              </tr>
+            ) : (
+              exams.map(e => (
+                <tr key={e.id}>
+                  <td><div className="flex items-center gap-2.5"><div className="w-8 h-8 rounded-lg bg-brand-50 dark:bg-brand-900/20 flex items-center justify-center"><FileText size={14} className="text-brand-600" /></div><div><p className="font-medium text-gray-900 dark:text-white">{e.title}</p><p className="text-xs text-gray-400">{e.subject}</p></div></div></td>
+                  <td>{e.grade}</td>
+                  <td>{e.duration} min</td>
+                  <td>{formatDate(e.scheduledAt)}</td>
+                  <td><Badge variant={statusVariant(e.status)} dot={e.status === 'live'}>{e.status.charAt(0).toUpperCase() + e.status.slice(1)}</Badge></td>
+                  <td><Button variant="secondary" size="sm" onClick={() => { setDraft(emptyDraft); setOpen(true); }}>{e.status === 'ended' ? 'View' : 'Edit'}</Button></td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       </div>
 
-      {/* Create/Edit Modal */}
       <Modal open={open} onClose={() => setOpen(false)} size="xl"
         title={<><FileText size={16} className="text-brand-600" /> Create New Exam</>}
         footer={<>
           <Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
-          <Button variant="secondary" onClick={handleSave}>Save Draft</Button>
-          <Button onClick={handlePublish}>Publish Exam</Button>
+          <Button variant="secondary" loading={saving} onClick={handleSave}>Save Draft</Button>
+          <Button loading={saving} onClick={handlePublish}>Publish Exam</Button>
         </>}
       >
         <div className="grid grid-cols-2 gap-4">
-          <div className="col-span-2"><label className="label">Exam Title</label><input className="input" defaultValue="Physics Midterm 2026" /></div>
-          <div><label className="label">Subject</label><input className="input" defaultValue="Physics" /></div>
-          <div><label className="label">Grade / Class</label><input className="input" defaultValue="Grade 12 A" /></div>
-          <div><label className="label">Duration (minutes)</label><input type="number" className="input" defaultValue={60} /></div>
-          <div><label className="label">Scheduled At</label><input type="datetime-local" className="input" defaultValue="2026-06-06T14:00" /></div>
-          <div><label className="label">Passing Marks (%)</label><input type="number" className="input" defaultValue={40} /></div>
-          <div><label className="label">Total Marks</label><input type="number" className="input" defaultValue={100} /></div>
+          <div className="col-span-2"><label className="label">Exam Title</label><input className="input" value={draft.title} onChange={e => setDraft(d => ({ ...d, title: e.target.value }))} /></div>
+          <div><label className="label">Subject</label><input className="input" value={draft.subject} onChange={e => setDraft(d => ({ ...d, subject: e.target.value }))} /></div>
+          <div><label className="label">Grade / Class</label><input className="input" value={draft.grade} onChange={e => setDraft(d => ({ ...d, grade: e.target.value }))} /></div>
+          <div><label className="label">Duration (minutes)</label><input type="number" className="input" value={draft.duration} onChange={e => setDraft(d => ({ ...d, duration: Number(e.target.value) }))} /></div>
+          <div><label className="label">Scheduled At</label><input type="datetime-local" className="input" value={draft.scheduledAt} onChange={e => setDraft(d => ({ ...d, scheduledAt: e.target.value }))} /></div>
+          <div><label className="label">Passing Marks (%)</label><input type="number" className="input" value={draft.passingMarks} onChange={e => setDraft(d => ({ ...d, passingMarks: Number(e.target.value) }))} /></div>
+          <div><label className="label">Total Marks</label><input type="number" className="input" value={draft.totalMarks} onChange={e => setDraft(d => ({ ...d, totalMarks: Number(e.target.value) }))} /></div>
         </div>
         <QuestionBuilder questions={questions} setQuestions={setQuestions} />
       </Modal>

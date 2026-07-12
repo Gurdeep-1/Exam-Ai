@@ -18,18 +18,18 @@ router.get('/', getExams);
 // GET  /api/exams/stats       — admin dashboard stats
 router.get('/stats', authorize('admin','superadmin'), getExamStats);
 
-// GET  /api/exams/:id         — full exam (admin with answers)
-router.get('/:id',
-  param('id').isMongoId().withMessage('Invalid exam ID'),
-  validate,
-  getExam
-);
-
 // GET  /api/exams/:id/student — exam without answers (for students)
 router.get('/:id/student',
   param('id').isMongoId(),
   validate,
   getExamForStudent
+);
+
+// GET  /api/exams/:id         — full exam (admin with answers)
+router.get('/:id',
+  param('id').isMongoId().withMessage('Invalid exam ID'),
+  validate,
+  getExam
 );
 
 // POST /api/exams             — admin only

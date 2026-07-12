@@ -15,8 +15,9 @@ export async function connectDB() {
     mongoose.connection.on('disconnected', () => logger.warn('MongoDB disconnected'));
     mongoose.connection.on('error', (err) => logger.error('MongoDB error:', err));
 
+    return true;
   } catch (err) {
-    logger.error('MongoDB connection failed:', err);
-    throw err;
+    logger.warn('MongoDB unavailable, continuing in demo mode:', err?.message || err);
+    return false;
   }
 }

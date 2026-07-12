@@ -157,30 +157,34 @@ function listenWithFallback(port) {
 
 async function start() {
   try {
-    await connectDB();
-    // Ensure a demo exam exists so students can start attempts in the demo environment
-    try {
-      const count = await Exam.countDocuments();
-      if (count === 0) {
-        await Exam.create({
-          title: 'Demo Exam — General Knowledge',
-          subject: 'General',
-          grade: 'Demo',
-          duration: 30,
-          passingMarks: 10,
-          scheduledAt: new Date(Date.now() - 1000 * 60),
-          endsAt: new Date(Date.now() + 1000 * 60 * 60),
-          status: 'live',
-          questions: [
-            { text: 'What is 2 + 2?', marks: 2, options: [ { text: '3' }, { text: '4', isCorrect: true }, { text: '5' }, { text: '22' } ] },
-            { text: 'Which planet is known as the Red Planet?', marks: 2, options: [ { text: 'Earth' }, { text: 'Mars', isCorrect: true }, { text: 'Venus' }, { text: 'Jupiter' } ] },
-          ],
-          createdBy: new mongoose.Types.ObjectId(),
-        });
-        logger.info('Created demo exam');
+    const mongoReady = await connectDB();
+
+    if (mongoReady) {
+      try {
+        const count = await Exam.countDocuments();
+        if (count === 0) {
+          await Exam.create({
+            title: 'Demo Exam — General Knowledge',
+            subject: 'General',
+            grade: 'Demo',
+            duration: 30,
+            passingMarks: 10,
+            scheduledAt: new Date(Date.now() - 1000 * 60),
+            endsAt: new Date(Date.now() + 1000 * 60 * 60),
+            status: 'live',
+            questions: [
+              { text: 'What is 2 + 2?', marks: 2, options: [ { text: '3' }, { text: '4', isCorrect: true }, { text: '5' }, { text: '22' } ] },
+              { text: 'Which planet is known as the Red Planet?', marks: 2, options: [ { text: 'Earth' }, { text: 'Mars', isCorrect: true }, { text: 'Venus' }, { text: 'Jupiter' } ] },
+            ],
+            createdBy: new mongoose.Types.ObjectId(),
+          });
+          logger.info('Created demo exam');
+        }
+      } catch (e) {
+        logger.warn('Seeding demo exam failed:', e);
       }
-    } catch (e) {
-      logger.warn('Seeding demo exam failed:', e);
+    } else {
+      logger.warn('Running with demo-only exam data because MongoDB is unavailable.');
     }
 
     await listenWithFallback(PORT);
