@@ -6,7 +6,7 @@ import { LoginPage }        from './pages/LoginPage';
 import { InstructionsPage } from './pages/InstructionsPage';
 import { AdminLayout }      from './pages/admin/AdminLayout';
 import { Dashboard }        from './pages/admin/Dashboard';
-import { ExamsPage }        from './pages/admin/ExamsPage';
+import { ExamsPage }        from './pages/admin/Exams';
 import { StudentsPage }     from './pages/admin/StudentsPage';
 import { ProctorPage }      from './pages/admin/ProctorPage';
 import { ResultsPage }      from './pages/admin/ResultsPage';
