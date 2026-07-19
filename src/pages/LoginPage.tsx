@@ -130,7 +130,7 @@ export function LoginPage() {
           <div className="text-center text-xs text-gray-400 bg-gray-50 dark:bg-surface-dark-3 rounded-lg py-2.5 px-3">
             Demo — {role === 'admin'
               ? <><strong>admin@examai.in</strong> / <strong>Admin@123</strong></>
-              : <><strong>aditya@student.examai.in</strong> / <strong>Student@123</strong></>}
+              : <><strong>gurdeep@examai.in</strong> / <strong>Student@123</strong></>}
           </div>
         </form>
 

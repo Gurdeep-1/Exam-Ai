@@ -13,7 +13,7 @@ router.use(authenticate);
 // POST /api/attempts              — student starts exam
 router.post('/',
   authorize('student'),
-  [body('examId').isMongoId().withMessage('Valid exam ID required')],
+  [body('examId').notEmpty().withMessage('Exam ID required')],
   validate,
   startAttempt
 );
@@ -24,13 +24,13 @@ router.get('/me', authorize('student'), getMyAttempts);
 // GET /api/attempts/exam/:examId  — admin: all attempts for an exam
 router.get('/exam/:examId',
   authorize('admin','superadmin'),
-  param('examId').isMongoId(), validate,
+  param('examId').notEmpty().withMessage('Exam ID required'), validate,
   getExamAttempts
 );
 
 // GET /api/attempts/:id           — get specific attempt
 router.get('/:id',
-  param('id').isMongoId(), validate,
+  param('id').notEmpty().withMessage('Attempt ID required'), validate,
   getAttempt
 );
 
@@ -38,9 +38,9 @@ router.get('/:id',
 router.patch('/:id/answer',
   authorize('student'),
   [
-    param('id').isMongoId(),
-    body('questionId').isMongoId().withMessage('Valid question ID required'),
-    body('selectedOptionId').optional({ nullable: true }).isMongoId(),
+    param('id').notEmpty().withMessage('Attempt ID required'),
+    body('questionId').notEmpty().withMessage('Question ID required'),
+    body('selectedOptionId').optional({ nullable: true }).isString(),
     body('markedForReview').optional().isBoolean(),
     body('timeSpent').optional().isInt({ min: 0 }),
   ],
@@ -51,7 +51,7 @@ router.patch('/:id/answer',
 // POST /api/attempts/:id/submit   — final submission
 router.post('/:id/submit',
   authorize('student'),
-  param('id').isMongoId(), validate,
+  param('id').notEmpty().withMessage('Attempt ID required'), validate,
   submitAttempt
 );
 

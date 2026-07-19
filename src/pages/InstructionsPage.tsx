@@ -1,9 +1,14 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CheckCircle, Loader2, ShieldCheck, AlertCircle, Clock, FileText, Star, type LucideIcon } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { Button } from '../components/shared/Button';
+import { useToast } from '../components/shared/Toast';
 import { attemptService } from '../services/attemptService';
+import { examService } from '../services/examService';
+import type { Exam, Question } from '../types';
+
+type StudentExam = Omit<Exam, 'questions'> & { questions: Omit<Question, 'options'>[] };
 
 type CheckState = 'checking' | 'ok' | 'error';
 
@@ -23,6 +28,13 @@ const RULES = [
 export function InstructionsPage() {
   const { user }    = useAuth();
   const navigate    = useNavigate();
+  const toast       = useToast();
+  const [searchParams] = useSearchParams();
+  const examId      = searchParams.get('examId') ?? 'demo-exam-1';
+
+  const [exam,      setExam]      = useState<StudentExam | null>(null);
+  const [examError, setExamError] = useState<string | null>(null);
+  const [starting,  setStarting]  = useState(false);
   const [agreed,    setAgreed]    = useState(false);
   const [checks,    setChecks]    = useState<Check[]>([
     { label: 'Camera', state: 'checking' },
@@ -30,6 +42,13 @@ export function InstructionsPage() {
     { label: 'Face detected', state: 'checking' },
     { label: 'Connection', state: 'checking' },
   ]);
+
+  // Load the selected exam's details
+  useEffect(() => {
+    examService.getExamForStudent(examId)
+      .then(setExam)
+      .catch((err: { message?: string } | null) => setExamError(err?.message || 'Could not load this exam.'));
+  }, [examId]);
 
   // Simulate camera check
   useEffect(() => {
@@ -43,9 +62,9 @@ export function InstructionsPage() {
   const allOk = checks.every(c => c.state === 'ok');
 
   const examHighlights: [string, LucideIcon][] = [
-    ['10 Questions', FileText],
-    ['42 Minutes', Clock],
-    ['40% to Pass', Star],
+    [`${exam?.questions.length ?? '—'} Questions`, FileText],
+    [`${exam?.duration ?? '—'} Minutes`, Clock],
+    [exam ? `${Math.round((exam.passingMarks / exam.totalMarks) * 100)}% to Pass` : '— to Pass', Star],
   ];
 
   return (
@@ -72,8 +91,10 @@ export function InstructionsPage() {
               <FileText size={22} className="text-white" />
             </div>
             <div className="flex-1">
-              <h1 className="font-sora text-xl font-extrabold text-gray-900 dark:text-white">Physics Midterm</h1>
-              <p className="text-sm text-gray-500 mt-0.5">Grade 12 · June 6, 2026 · 10:00 AM</p>
+              <h1 className="font-sora text-xl font-extrabold text-gray-900 dark:text-white">{exam?.title ?? (examError ? 'Exam unavailable' : 'Loading exam…')}</h1>
+              <p className="text-sm text-gray-500 mt-0.5">
+                {exam ? `${exam.grade} · ${new Date(exam.scheduledAt).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}` : '—'}
+              </p>
             </div>
           </div>
           <div className="flex gap-3 mt-4 flex-wrap">
@@ -144,25 +165,32 @@ export function InstructionsPage() {
           </label>
         </div>
 
+        {examError && (
+          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400">
+            {examError}
+          </div>
+        )}
+
         <div className="flex gap-3 justify-end">
-          <Button variant="secondary" onClick={() => navigate('/')}>Cancel</Button>
+          <Button variant="secondary" onClick={() => navigate('/student')}>Cancel</Button>
           <Button
-            disabled={!agreed || !allOk}
+            disabled={!agreed || !allOk || !exam || starting}
             onClick={async () => {
-              if (!agreed || !allOk) return;
+              if (!agreed || !allOk || !exam) return;
+              setStarting(true);
               try {
-                // Start attempt on server and navigate with attempt id
-                const examId = 'demo-exam-1';
                 const attempt = await attemptService.startAttempt(examId);
                 navigate(`/exam/${examId}?attemptId=${attempt.id}`);
               } catch (err) {
-                // Fallback to client-only navigation on error
-                navigate('/exam/demo-exam-1');
+                const message = (err as { message?: string } | null)?.message || 'Could not start the exam. Please try again.';
+                toast.error(message);
+              } finally {
+                setStarting(false);
               }
             }}
             icon={<ShieldCheck size={14} />}
           >
-            Start Exam
+            {starting ? 'Starting…' : 'Start Exam'}
           </Button>
         </div>
       </div>

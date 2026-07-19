@@ -7,6 +7,12 @@ import { Modal } from '../../components/shared/Modal';
 import { useExam } from '../../hooks/useExam';
 import { attemptService } from '../../services/attemptService';
 
+/** Question/option IDs come back as `_id` (Mongo and demo mode alike) — `id` is rarely populated. */
+function idOf(item: unknown): string {
+  const obj = item as { _id?: string; id?: string } | null | undefined;
+  return obj?._id ?? obj?.id ?? '';
+}
+
 export function ExamPage() {
   const { examId } = useParams();
   const location = useLocation();
@@ -58,8 +64,8 @@ export function ExamPage() {
   const answered = answers.size;
   const unattempted = Math.max(0, totalQuestions - answered);
 
-  function select(optId: string) { if (!q) return; selectAnswer(q.id, optId); }
-  function clear() { if (!q) return; clearAnswer(q.id); }
+  function select(optId: string) { if (!q) return; selectAnswer(idOf(q), optId); }
+  function clear() { if (!q) return; clearAnswer(idOf(q)); }
 
   async function doSubmit() {
     setShowConfirm(false);
@@ -130,7 +136,7 @@ export function ExamPage() {
               <p className="text-base font-semibold text-gray-900 dark:text-white leading-relaxed mb-5">{q?.text}</p>
 
               {/* Clear */}
-              {answers.get(q?.id ?? '')?.selectedOptionId && (
+              {answers.get(idOf(q))?.selectedOptionId && (
                 <button onClick={clear} className="flex items-center gap-1 text-xs text-gray-400 hover:text-red-500 transition-colors mb-3">
                   <X size={11} /> Clear answer
                 </button>
@@ -139,8 +145,8 @@ export function ExamPage() {
               {/* Options */}
               <div className="space-y-2.5">
                 {(q?.options ?? []).map((opt: any, i: number) => {
-                  const optId = opt.id ?? String(i);
-                  const selected = answers.get(q?.id ?? '')?.selectedOptionId === optId;
+                  const optId = idOf(opt) || String(i);
+                  const selected = answers.get(idOf(q))?.selectedOptionId === optId;
                   return (
                     <button key={optId} onClick={() => select(optId)}
                       className={`w-full flex items-center gap-3.5 p-3.5 rounded-xl border-2 text-left transition-all ${
@@ -202,10 +208,10 @@ export function ExamPage() {
           <p className="text-[10px] font-bold uppercase tracking-widest text-gray-400 mb-2">Questions</p>
           <div className="grid grid-cols-5 gap-1.5 mb-2">
             {(exam?.questions ?? []).map((q2: any, i: number) => (
-              <button key={q2._id ?? q2.id ?? i} onClick={() => goToQuestion(i)}
+              <button key={idOf(q2) || i} onClick={() => goToQuestion(i)}
                 className={`h-8 rounded-lg text-xs font-semibold transition-all ${
                   i === currentIndex ? 'bg-brand-600 text-white shadow-sm'
-                  : (answers.get(q2._id ?? q2.id)?.selectedOptionId) ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 border border-green-200'
+                  : (answers.get(idOf(q2))?.selectedOptionId) ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 border border-green-200'
                   : 'bg-gray-100 dark:bg-surface-dark-3 text-gray-500 hover:bg-gray-200'
                 }`}>
                 {i + 1}

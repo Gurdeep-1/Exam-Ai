@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type { Exam, Answer, ProctorStatus, FlagType } from '../types';
-import { socketService } from '../services/socketService';
-import { examService }   from '../services/examService';
+import { socketService }  from '../services/socketService';
+import { examService }    from '../services/examService';
+import { attemptService } from '../services/attemptService';
 
 interface UseExamReturn {
   exam:           Exam | null;
@@ -136,6 +137,7 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
 
   // ── Actions ────────────────────────────────────────────
   const selectAnswer = useCallback((questionId: string, optionId: string) => {
+    if (!questionId) return;
     setAnswers(prev => {
       const next = new Map(prev);
       next.set(questionId, {
@@ -146,15 +148,18 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
       });
       return next;
     });
-  }, []);
+    attemptService.saveAnswer(attemptId, { questionId, selectedOptionId: optionId }).catch(() => {});
+  }, [attemptId]);
 
   const clearAnswer = useCallback((questionId: string) => {
+    if (!questionId) return;
     setAnswers(prev => {
       const next = new Map(prev);
       next.set(questionId, { ...next.get(questionId)!, selectedOptionId: null });
       return next;
     });
-  }, []);
+    attemptService.saveAnswer(attemptId, { questionId, selectedOptionId: null }).catch(() => {});
+  }, [attemptId]);
 
   const goToQuestion = useCallback((index: number) => {
     setCurrentIndex(index);

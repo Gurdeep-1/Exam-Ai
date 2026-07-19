@@ -20,14 +20,14 @@ router.get('/stats', authorize('admin','superadmin'), getExamStats);
 
 // GET  /api/exams/:id/student — exam without answers (for students)
 router.get('/:id/student',
-  param('id').isMongoId(),
+  param('id').notEmpty().withMessage('Exam ID required'),
   validate,
   getExamForStudent
 );
 
 // GET  /api/exams/:id         — full exam (admin with answers)
 router.get('/:id',
-  param('id').isMongoId().withMessage('Invalid exam ID'),
+  param('id').notEmpty().withMessage('Exam ID required'),
   validate,
   getExam
 );
@@ -50,21 +50,21 @@ router.post('/',
 // PUT /api/exams/:id
 router.put('/:id',
   authorize('admin','superadmin'),
-  param('id').isMongoId(), validate,
+  param('id').notEmpty().withMessage('Exam ID required'), validate,
   updateExam
 );
 
 // PATCH /api/exams/:id/publish
 router.patch('/:id/publish',
   authorize('admin','superadmin'),
-  param('id').isMongoId(), validate,
+  param('id').notEmpty().withMessage('Exam ID required'), validate,
   publishExam
 );
 
 // DELETE /api/exams/:id
 router.delete('/:id',
   authorize('admin','superadmin'),
-  param('id').isMongoId(), validate,
+  param('id').notEmpty().withMessage('Exam ID required'), validate,
   deleteExam
 );
 

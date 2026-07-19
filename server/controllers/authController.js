@@ -13,9 +13,9 @@ const JWT_REFRESH_EXPIRES_IN = process.env.JWT_REFRESH_EXPIRES_IN || '7d';
 const DEMO_USERS = [
   { id: 'admin-1', name: 'Admin User', email: 'admin@examai.in', role: 'admin',
     password: bcrypt.hashSync('Admin@123', 12), institution: 'ExamAI Demo' },
-  { id: 'student-1', name: 'Aditya Kumar', email: 'aditya@student.examai.in', role: 'student',
+  { id: 'student-1', name: 'Gurdeep Singh', email: 'gurdeep@examai.in', role: 'student',
     rollNumber: '2024001', password: bcrypt.hashSync('Student@123', 12) },
-  { id: 'student-2', name: 'Priya Sharma', email: 'priya@student.examai.in', role: 'student',
+  { id: 'student-2', name: 'Priya Sharma', email: 'priya@examai.in', role: 'student',
     rollNumber: '2024002', password: bcrypt.hashSync('Student@123', 12) },
 ];
 
