@@ -37,7 +37,6 @@ function signRefreshToken(userId) {
 
 export async function login(req, res, next) {
   try {
-    console.log("I am here");
     const { email, password, role } = req.body;
     // Allow students to provide either email or rollNumber in the `email` field (demo UX)
     const user = DEMO_USERS.find(u => (
