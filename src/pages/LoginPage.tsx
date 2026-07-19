@@ -31,7 +31,8 @@ export function LoginPage() {
       navigate(role === 'admin' ? '/admin' : '/student', { replace: true });
 
     } catch (err: unknown) {
-      setServerErr(err instanceof Error ? err.message : 'Login failed. Please try again.');
+      const message = (err as { message?: string } | null)?.message;
+      setServerErr(message || 'Login failed. Please try again.');
     }
   };
 

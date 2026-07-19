@@ -12,31 +12,32 @@ type AuthAction =
   | { type: 'REFRESH_TOKEN'; payload: string }
   | { type: 'UPDATE_USER'; payload: Partial<User> };
 
-const initialState: AuthState & { error: string | null } = {
-  user:            null,
-  token:           null,
-  isAuthenticated: false,
-  isLoading:       true,
-  error:           null,
+const initialState: AuthState & { error: string | null; isAuthenticating: boolean } = {
+  user:             null,
+  token:            null,
+  isAuthenticated:  false,
+  isLoading:        true,
+  isAuthenticating: false,
+  error:            null,
 };
 
 function authReducer(state: typeof initialState, action: AuthAction): typeof initialState {
   switch (action.type) {
     case 'LOGIN_START':
-      return { ...state, isLoading: true, error: null };
+      return { ...state, isAuthenticating: true, error: null };
     case 'LOGIN_SUCCESS':
       return {
         ...state,
-        user:            action.payload.user,
-        token:           action.payload.token,
-        isAuthenticated: true,
-        isLoading:       false,
-        error:           null,
+        user:             action.payload.user,
+        token:            action.payload.token,
+        isAuthenticated:  true,
+        isAuthenticating: false,
+        error:            null,
       };
     case 'LOGIN_FAILURE':
-      return { ...state, isLoading: false, error: action.payload, isAuthenticated: false };
+      return { ...state, isAuthenticating: false, error: action.payload, isAuthenticated: false };
     case 'LOGOUT':
-      return { ...initialState, isLoading: false };
+      return { ...initialState, isLoading: false, isAuthenticating: false };
     case 'REFRESH_TOKEN':
       return { ...state, token: action.payload };
     case 'UPDATE_USER':
