@@ -13,8 +13,10 @@ import { ResultsPage }      from './pages/admin/ResultsPage';
 import { SettingsPage }     from './pages/admin/SettingsPage';
 import { ExamPage }         from './pages/student/ExamPage';
 import { ResultPage }       from './pages/student/ResultPage';
+import { StudentDashboard } from './pages/student/StudentDashboard';
 import { NotFoundPage }     from './pages/NotFoundPage';
 import { HomePage }         from './pages/HomePage';
+
 
 // Shared components
 import { LoadingScreen }    from './components/shared/LoadingScreen';
@@ -31,11 +33,12 @@ function ProtectedRoute({ children, roles }: { children: React.ReactNode; roles?
 function PublicRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading, user } = useAuth();
   if (isLoading) return <LoadingScreen />;
-  if (isAuthenticated) {
-    return <Navigate to={user?.role === 'student' ? '/instructions' : '/admin'} replace />;
+      if (isAuthenticated) {
+    return <Navigate to={user?.role === 'student' ? '/student' : '/admin'} replace />;
   }
   return <>{children}</>;
 }
+
 
 function AppRoutes() {
   return (
@@ -45,6 +48,9 @@ function AppRoutes() {
       <Route path="/login" element={<PublicRoute><LoginPage /></PublicRoute>} />
 
       {/* Student */}
+      <Route path="/student" element={
+        <ProtectedRoute roles={['student']}><StudentDashboard /></ProtectedRoute>
+      }/>
       <Route path="/instructions" element={
         <ProtectedRoute roles={['student']}><InstructionsPage /></ProtectedRoute>
       }/>
@@ -56,6 +62,7 @@ function AppRoutes() {
       }/>
 
       {/* Admin */}
+
       <Route path="/admin" element={
         <ProtectedRoute roles={['admin','superadmin']}><AdminLayout /></ProtectedRoute>
       }>

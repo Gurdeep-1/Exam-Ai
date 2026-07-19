@@ -28,7 +28,8 @@ export function LoginPage() {
     setServerErr('');
     try {
       await login({ ...values, role: role as UserRole });
-      navigate(role === 'admin' ? '/admin' : '/instructions', { replace: true });
+      navigate(role === 'admin' ? '/admin' : '/student', { replace: true });
+
     } catch (err: unknown) {
       setServerErr(err instanceof Error ? err.message : 'Login failed. Please try again.');
     }
