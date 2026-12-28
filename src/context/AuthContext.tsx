@@ -77,7 +77,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const stored = tokenStorage.get();
         if (stored?.token && stored?.user) {
           if (!mounted) return;
-          console.log('[Auth] Rehydrating from memory store');
           dispatch({
             type: 'LOGIN_SUCCESS',
             payload: { user: stored.user, token: stored.token, refreshToken: stored.refreshToken ?? '' },
@@ -92,7 +91,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const refreshToken = sessionStorage.getItem('examai_refresh');
           if (userJson && refreshToken) {
             const user = JSON.parse(userJson);
-            console.log('[Auth] Attempting session rehydration with refresh token');
             // Exchange refresh token for a fresh access token
             try {
               const resp = await authService.refresh(refreshToken);
@@ -112,7 +110,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
 
         if (!mounted) return;
-        console.log('[Auth] No session found, logging out');
         dispatch({ type: 'LOGOUT' });
         clearTimeout(timeout);
       } catch (err) {

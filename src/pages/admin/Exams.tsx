@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Plus, Trash2, FileText, Loader2 } from 'lucide-react';
+import { Plus, Trash2, FileText, Loader2, Send, Play, Square } from 'lucide-react';
 import { Button } from '../../components/shared/Button';
 import { Badge } from '../../components/shared/Badge';
 import { Modal } from '../../components/shared/Modal';
 import { useToast } from '../../components/shared/Toast';
 import { examService } from '../../services/examService';
-import type { ExamSummary } from '../../types';
+import { settingsService } from '../../services/settingsService';
+import type { ExamStatus, ExamSummary } from '../../types';
 
-interface QuestionDraft { id: string; text: string; options: string[]; correct: number; }
+interface QuestionDraft { id: string; text: string; options: string[]; correct: number; marks: number; }
 
 interface ExamDraft {
   title: string;
@@ -26,19 +27,27 @@ const emptyDraft: ExamDraft = {
   duration: 60,
   scheduledAt: '2026-06-06T14:00',
   passingMarks: 40,
-  totalMarks: 100,
+  totalMarks: 8,
 };
 
 const starterQuestions: QuestionDraft[] = [
-  { id: '1', text: "What is Newton's Second Law?", options: ['F=ma', 'E=mc²', 'v=u+at', 'P=mv'], correct: 0 },
-  { id: '2', text: 'Which is a vector quantity?', options: ['Temperature', 'Velocity', 'Mass', 'Time'], correct: 1 },
+  { id: '1', text: "What is Newton's Second Law?", options: ['F=ma', 'E=mc²', 'v=u+at', 'P=mv'], correct: 0, marks: 4 },
+  { id: '2', text: 'Which is a vector quantity?', options: ['Temperature', 'Velocity', 'Mass', 'Time'], correct: 1, marks: 4 },
 ];
+
+function toLocalDatetimeInput(val?: Date | string): string {
+  if (!val) return '2026-06-06T14:00';
+  const d = new Date(val);
+  if (Number.isNaN(d.getTime())) return '2026-06-06T14:00';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 function QuestionBuilder({ questions, setQuestions }: {
   questions: QuestionDraft[];
   setQuestions: (qs: QuestionDraft[]) => void;
 }) {
-  const add = () => setQuestions([...questions, { id: crypto.randomUUID(), text: '', options: ['','','',''], correct: 0 }]);
+  const add = () => setQuestions([...questions, { id: crypto.randomUUID(), text: '', options: ['', '', '', ''], correct: 0, marks: 4 }]);
   const remove = (id: string) => setQuestions(questions.filter(q => q.id !== id));
   const update = (id: string, field: keyof QuestionDraft, value: unknown) =>
     setQuestions(questions.map(q => q.id === id ? { ...q, [field]: value } : q));
@@ -62,6 +71,14 @@ function QuestionBuilder({ questions, setQuestions }: {
               onChange={e => update(q.id, 'text', e.target.value)}
               placeholder="Type your question here..."
               className="input flex-1 text-sm"
+            />
+            <input
+              type="number"
+              min={1}
+              value={q.marks}
+              onChange={e => update(q.id, 'marks', Math.max(1, Number(e.target.value)))}
+              title="Marks"
+              className="input w-16 text-sm text-center"
             />
             <button onClick={() => remove(q.id)} className="text-gray-400 hover:text-red-500 transition-colors p-1">
               <Trash2 size={14} />
@@ -111,6 +128,7 @@ function statusVariant(status: ExamSummary['status']) {
 export function ExamsPage() {
   const { success, error } = useToast();
   const [open, setOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [exams, setExams] = useState<ExamSummary[]>([]);
@@ -123,45 +141,85 @@ export function ExamsPage() {
       const page = await examService.getExams({ page: 1, limit: 100 });
       setExams(page.data);
     } catch (err) {
-      error(err instanceof Error ? err.message : 'Unable to load exams');
+      error((err as { message?: string } | null)?.message || 'Unable to load exams');
     } finally {
       setLoading(false);
     }
   };
 
+  const [defaultPassing, setDefaultPassing] = useState(40);
+
   useEffect(() => {
     loadExams();
+    settingsService.getSettings().then(s => {
+      if (typeof s.defaultPassingMarks === 'number') setDefaultPassing(s.defaultPassingMarks);
+    }).catch(() => {});
   }, []);
 
   const resetEditor = () => {
-    setDraft(emptyDraft);
+    setEditingId(null);
+    setDraft({ ...emptyDraft, passingMarks: defaultPassing });
     setQuestions(starterQuestions);
   };
+
+  const openEdit = async (examId: string) => {
+    try {
+      const full = await examService.getExam(examId);
+      setEditingId(full.id);
+      setDraft({
+        title: full.title,
+        subject: full.subject,
+        grade: full.grade,
+        duration: full.duration,
+        scheduledAt: toLocalDatetimeInput(full.scheduledAt),
+        passingMarks: full.passingMarks,
+        totalMarks: full.totalMarks,
+      });
+      setQuestions(
+        (full.questions || []).map(q => ({
+          id: q.id || crypto.randomUUID(),
+          text: q.text,
+          options: (q.options || []).map(o => o.text),
+          correct: Math.max(0, (q.options || []).findIndex(o => o.isCorrect)),
+          marks: q.marks || 4,
+        }))
+      );
+      setOpen(true);
+    } catch (err) {
+      error((err as { message?: string } | null)?.message || 'Unable to load exam details');
+    }
+  };
+
+  const buildPayload = () => ({
+    ...draft,
+    scheduledAt: new Date(draft.scheduledAt),
+    questions: questions.map(q => ({
+      text: q.text,
+      marks: q.marks || 4,
+      difficulty: 'medium',
+      options: q.options.map((option, idx) => ({
+        text: option,
+        isCorrect: idx === q.correct,
+      })),
+    })),
+  }) as Parameters<typeof examService.createExam>[0];
 
   const handleSave = async () => {
     try {
       setSaving(true);
-      const payload = {
-        ...draft,
-        scheduledAt: new Date(draft.scheduledAt),
-        questions: questions.map(q => ({
-          text: q.text,
-          marks: 4,
-          difficulty: 'medium',
-          options: q.options.map((option, idx) => ({
-            text: option,
-            isCorrect: idx === q.correct,
-          })),
-        })),
-      } as Parameters<typeof examService.createExam>[0];
-
-      await examService.createExam(payload);
-      success('Exam saved as draft');
+      const payload = buildPayload();
+      if (editingId) {
+        await examService.updateExam(editingId, payload);
+        success('Exam updated');
+      } else {
+        await examService.createExam(payload);
+        success('Exam saved as draft');
+      }
       setOpen(false);
       resetEditor();
       await loadExams();
     } catch (err) {
-      error(err instanceof Error ? err.message : 'Unable to save exam');
+      error((err as { message?: string } | null)?.message || 'Unable to save exam');
     } finally {
       setSaving(false);
     }
@@ -170,30 +228,49 @@ export function ExamsPage() {
   const handlePublish = async () => {
     try {
       setSaving(true);
-      const payload = {
-        ...draft,
-        scheduledAt: new Date(draft.scheduledAt),
-        questions: questions.map(q => ({
-          text: q.text,
-          marks: 4,
-          difficulty: 'medium',
-          options: q.options.map((option, idx) => ({
-            text: option,
-            isCorrect: idx === q.correct,
-          })),
-        })),
-      } as Parameters<typeof examService.createExam>[0];
-
-      const created = await examService.createExam(payload);
-      await examService.publishExam(created.id);
+      const payload = buildPayload();
+      const targetId = editingId
+        ? (await examService.updateExam(editingId, payload)).id
+        : (await examService.createExam(payload)).id;
+      await examService.publishExam(targetId);
       success('Exam published successfully');
       setOpen(false);
       resetEditor();
       await loadExams();
     } catch (err) {
-      error(err instanceof Error ? err.message : 'Unable to publish exam');
+      error((err as { message?: string } | null)?.message || 'Unable to publish exam');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleQuickPublish = async (id: string) => {
+    try {
+      await examService.publishExam(id);
+      success('Exam published');
+      await loadExams();
+    } catch (err) {
+      error((err as { message?: string } | null)?.message || 'Could not publish exam');
+    }
+  };
+
+  const handleStatusChange = async (id: string, status: ExamStatus, msg: string) => {
+    try {
+      await examService.updateStatus(id, status);
+      success(msg);
+      await loadExams();
+    } catch (err) {
+      error((err as { message?: string } | null)?.message || 'Could not update exam status');
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    try {
+      await examService.deleteExam(id);
+      success('Exam deleted');
+      await loadExams();
+    } catch (err) {
+      error((err as { message?: string } | null)?.message || 'Could not delete exam');
     }
   };
 
@@ -231,7 +308,29 @@ export function ExamsPage() {
                   <td>{e.duration} min</td>
                   <td>{formatDate(e.scheduledAt)}</td>
                   <td><Badge variant={statusVariant(e.status)} dot={e.status === 'live'}>{e.status.charAt(0).toUpperCase() + e.status.slice(1)}</Badge></td>
-                  <td><Button variant="secondary" size="sm" onClick={() => { setDraft(emptyDraft); setOpen(true); }}>{e.status === 'ended' ? 'View' : 'Edit'}</Button></td>
+                  <td className="flex items-center gap-1.5">
+                    {e.status === 'draft' && (
+                      <Button variant="secondary" size="sm" icon={<Send size={12} />} onClick={() => handleQuickPublish(e.id)}>
+                        Publish
+                      </Button>
+                    )}
+                    {e.status === 'scheduled' && (
+                      <Button variant="secondary" size="sm" icon={<Play size={12} />} onClick={() => handleStatusChange(e.id, 'live', 'Exam is now live')}>
+                        Go Live
+                      </Button>
+                    )}
+                    {e.status === 'live' && (
+                      <Button variant="secondary" size="sm" icon={<Square size={12} />} onClick={() => handleStatusChange(e.id, 'ended', 'Exam ended')}>
+                        End
+                      </Button>
+                    )}
+                    <Button variant="secondary" size="sm" onClick={() => openEdit(e.id)}>
+                      {e.status === 'ended' || e.status === 'live' ? 'View' : 'Edit'}
+                    </Button>
+                    {e.status !== 'live' && (
+                      <Button variant="danger" size="sm" icon={<Trash2 size={12} />} onClick={() => handleDelete(e.id)} />
+                    )}
+                  </td>
                 </tr>
               ))
             )}
@@ -240,10 +339,10 @@ export function ExamsPage() {
       </div>
 
       <Modal open={open} onClose={() => setOpen(false)} size="xl"
-        title={<><FileText size={16} className="text-brand-600" /> Create New Exam</>}
+        title={<><FileText size={16} className="text-brand-600" /> {editingId ? 'Edit Exam' : 'Create New Exam'}</>}
         footer={<>
           <Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
-          <Button variant="secondary" loading={saving} onClick={handleSave}>Save Draft</Button>
+          <Button variant="secondary" loading={saving} onClick={handleSave}>{editingId ? 'Save Changes' : 'Save Draft'}</Button>
           <Button loading={saving} onClick={handlePublish}>Publish Exam</Button>
         </>}
       >
@@ -254,7 +353,7 @@ export function ExamsPage() {
           <div><label className="label">Duration (minutes)</label><input type="number" className="input" value={draft.duration} onChange={e => setDraft(d => ({ ...d, duration: Number(e.target.value) }))} /></div>
           <div><label className="label">Scheduled At</label><input type="datetime-local" className="input" value={draft.scheduledAt} onChange={e => setDraft(d => ({ ...d, scheduledAt: e.target.value }))} /></div>
           <div><label className="label">Passing Marks (%)</label><input type="number" className="input" value={draft.passingMarks} onChange={e => setDraft(d => ({ ...d, passingMarks: Number(e.target.value) }))} /></div>
-          <div><label className="label">Total Marks</label><input type="number" className="input" value={draft.totalMarks} onChange={e => setDraft(d => ({ ...d, totalMarks: Number(e.target.value) }))} /></div>
+          <div><label className="label">Total Marks (auto)</label><input type="number" className="input bg-gray-50" readOnly value={questions.reduce((s, q) => s + (q.marks || 4), 0)} /></div>
         </div>
         <QuestionBuilder questions={questions} setQuestions={setQuestions} />
       </Modal>

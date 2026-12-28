@@ -2,6 +2,8 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 
+const apiPort = process.env.API_PORT || '5001';
+
 export default defineConfig({
   plugins: [react()],
   resolve: {
@@ -22,8 +24,8 @@ export default defineConfig({
     port: 3000,
     proxy: {
       // Development backend port (matches server PORT)
-      '/api':    { target: 'http://localhost:5001', changeOrigin: true },
-      '/socket.io': { target: 'http://localhost:5001', ws: true },
+      '/api':    { target: `http://localhost:${apiPort}`, changeOrigin: true },
+      '/socket.io': { target: `http://localhost:${apiPort}`, ws: true },
     },
   },
   build: {
@@ -36,6 +38,7 @@ export default defineConfig({
           charts:   ['recharts'],
           icons:    ['lucide-react'],
           utils:    ['axios', 'zustand', 'date-fns'],
+          ai:       ['@tensorflow/tfjs', '@tensorflow-models/blazeface'],
         },
       },
     },

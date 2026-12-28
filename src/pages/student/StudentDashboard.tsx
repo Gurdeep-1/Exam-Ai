@@ -14,6 +14,7 @@ import {
   GraduationCap,
   History,
   LayoutDashboard,
+  LogOut,
   Menu,
   Play,
   Sparkles,
@@ -24,6 +25,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../components/shared/Toast';
+import { Modal } from '../../components/shared/Modal';
+import { Button } from '../../components/shared/Button';
 import { examService } from '../../services/examService';
 import { attemptService, type MyAttempt } from '../../services/attemptService';
 import type { ExamSummary } from '../../types';
@@ -101,9 +104,10 @@ function examIdOf(examId: MyAttempt['examId']): string {
 
 /** Student dashboard wired to live exam and attempt data. */
 export function StudentDashboard({ studentName, onNavigate, onStartExam, onResumeExam }: StudentDashboardProps) {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
+  const [profileOpen, setProfileOpen] = useState(false);
 
   const displayName = studentName ?? user?.name ?? 'Student';
   const firstName = displayName.split(' ')[0];
@@ -218,7 +222,7 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
       return;
     }
     if (target === 'profile' || target === 'my profile') {
-      toast.info('Profile settings are coming soon.');
+      setProfileOpen(true);
       return;
     }
     if (target === 'practice' || target === 'practice test') {
@@ -265,6 +269,14 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
               {inProgressAttempt && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-slate-950" />}
             </button>
             <button onClick={() => handleNavigate('profile')} className="flex items-center gap-2 rounded-lg p-1 transition hover:bg-slate-100 dark:hover:bg-slate-900"><span className="grid h-8 w-8 place-items-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-500 text-sm font-bold text-white">{initial}</span><span className="hidden text-sm font-semibold sm:block">{firstName}</span></button>
+            <button
+              aria-label="Sign out"
+              title="Sign out"
+              onClick={() => { logout(); navigate('/login', { replace: true }); }}
+              className="rounded-lg p-2 text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 dark:text-slate-400 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
+            >
+              <LogOut size={18} />
+            </button>
             <button aria-label="Open navigation" onClick={() => handleNavigate('menu')} className="rounded-lg p-2 text-slate-500 md:hidden"><Menu size={20} /></button>
           </div>
         </div>
@@ -486,6 +498,32 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
         })}
       </nav>
       <div className="h-16 md:hidden" />
+
+      <Modal
+        open={profileOpen}
+        onClose={() => setProfileOpen(false)}
+        size="sm"
+        title="Student Profile"
+        footer={<>
+          <Button variant="secondary" onClick={() => setProfileOpen(false)}>Close</Button>
+          <Button variant="danger" icon={<LogOut size={13} />} onClick={() => { logout(); navigate('/login', { replace: true }); }}>Sign Out</Button>
+        </>}
+      >
+        <div className="space-y-3 text-sm">
+          <div className="flex items-center gap-3">
+            <span className="grid h-12 w-12 place-items-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-500 text-lg font-bold text-white">{initial}</span>
+            <div>
+              <p className="font-bold text-slate-900 dark:text-white">{displayName}</p>
+              <p className="text-xs text-slate-500">{user?.email || 'Student Account'}</p>
+            </div>
+          </div>
+          <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 space-y-1.5 text-xs">
+            <div className="flex justify-between"><span className="text-slate-500">Role</span><span className="font-semibold capitalize">{user?.role || 'student'}</span></div>
+            <div className="flex justify-between"><span className="text-slate-500">Roll Number</span><span className="font-mono font-semibold">{user?.rollNumber || '—'}</span></div>
+            <div className="flex justify-between"><span className="text-slate-500">Completed Exams</span><span className="font-semibold">{completedAttempts.length}</span></div>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

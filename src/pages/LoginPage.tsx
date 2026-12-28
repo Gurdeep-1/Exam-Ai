@@ -126,12 +126,6 @@ export function LoginPage() {
             ) : 'Sign In →'}
           </button>
 
-          {/* Demo hint */}
-          <div className="text-center text-xs text-gray-400 bg-gray-50 dark:bg-surface-dark-3 rounded-lg py-2.5 px-3">
-            Demo — {role === 'admin'
-              ? <><strong>admin@examai.in</strong> / <strong>Admin@123</strong></>
-              : <><strong>gurdeep@examai.in</strong> / <strong>Student@123</strong></>}
-          </div>
         </form>
 
         <button onClick={() => navigate('/')} className="mt-8 text-sm text-gray-400 hover:text-brand-600 flex items-center gap-1.5 transition-colors w-fit">

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CheckCircle, Loader2, ShieldCheck, AlertCircle, Clock, FileText, Star, type LucideIcon } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -15,27 +15,30 @@ type CheckState = 'checking' | 'ok' | 'error';
 interface Check { label: string; state: CheckState; }
 
 const RULES = [
-  { allow: true,  text: 'Ensure your camera and microphone are working and permitted.' },
-  { allow: true,  text: 'You must remain visible on camera throughout the exam.' },
-  { allow: false, text: 'Do not switch tabs or open other applications during the exam.' },
-  { allow: false, text: 'No other person should be visible in your camera frame.' },
-  { allow: false, text: 'Copy, paste, and right-click are disabled during the exam.' },
-  { allow: true,  text: 'Each question carries 4 marks. There is no negative marking.' },
-  { allow: true,  text: 'You can navigate between questions using the navigator panel.' },
-  { allow: true,  text: 'Results will be shown immediately after submission.' },
+  { allow: true,  parts: ['Ensure your ', 'camera', ' and ', 'microphone', ' are working and permitted.'] },
+  { allow: true,  parts: ['You must remain visible on ', 'camera', ' throughout the exam.'] },
+  { allow: false, parts: ['Do not switch ', 'tab', 's or open other applications during the exam.'] },
+  { allow: false, parts: ['No other person should be visible in your ', 'camera', ' frame.'] },
+  { allow: false, parts: ['Copy', ', ', 'paste', ', and ', 'right-click', ' are disabled during the exam.'] },
+  { allow: true,  parts: ['Questions are auto-graded immediately according to each question’s marks.'] },
+  { allow: true,  parts: ['You can navigate between questions using the navigator panel.'] },
+  { allow: true,  parts: ['Results will be shown immediately after submission.'] },
 ];
+
+const HIGHLIGHT_TERMS = new Set(['camera', 'microphone', 'tab', 'Copy', 'paste', 'right-click']);
 
 export function InstructionsPage() {
   const { user }    = useAuth();
   const navigate    = useNavigate();
   const toast       = useToast();
   const [searchParams] = useSearchParams();
-  const examId      = searchParams.get('examId') ?? 'demo-exam-1';
+  const examId      = searchParams.get('examId');
 
   const [exam,      setExam]      = useState<StudentExam | null>(null);
   const [examError, setExamError] = useState<string | null>(null);
   const [starting,  setStarting]  = useState(false);
   const [agreed,    setAgreed]    = useState(false);
+  const [hasStream, setHasStream] = useState(false);
   const [checks,    setChecks]    = useState<Check[]>([
     { label: 'Camera', state: 'checking' },
     { label: 'Microphone', state: 'checking' },
@@ -43,20 +46,76 @@ export function InstructionsPage() {
     { label: 'Connection', state: 'checking' },
   ]);
 
-  // Load the selected exam's details
   useEffect(() => {
+    if (!examId) {
+      setExamError('No exam was selected. Return to your dashboard and choose an exam.');
+      return;
+    }
     examService.getExamForStudent(examId)
       .then(setExam)
       .catch((err: { message?: string } | null) => setExamError(err?.message || 'Could not load this exam.'));
   }, [examId]);
 
-  // Simulate camera check
+  const videoRef = useRef<HTMLVideoElement>(null);
+
   useEffect(() => {
-    checks.forEach((_, i) => {
-      setTimeout(() => {
-        setChecks(prev => prev.map((c, j) => j === i ? { ...c, state: 'ok' } : c));
-      }, 600 + i * 400);
-    });
+    let stream: MediaStream | null = null;
+    let isActive = true;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+
+    async function initCheck() {
+      try {
+        setChecks(prev => prev.map(c => c.label === 'Connection' ? { ...c, state: 'ok' } : c));
+
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        if (!isActive) {
+          stream.getTracks().forEach(t => t.stop());
+          return;
+        }
+
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          setHasStream(true);
+        }
+
+        setChecks(prev => prev.map(c =>
+          (c.label === 'Camera' || c.label === 'Microphone') ? { ...c, state: 'ok' } : c
+        ));
+
+        const [tf, blazeface] = await Promise.all([
+          import('@tensorflow/tfjs'),
+          import('@tensorflow-models/blazeface'),
+        ]);
+        if (!isActive) return;
+
+        await tf.ready();
+        const model = await blazeface.load();
+
+        const checkFace = async () => {
+          if (!isActive || !videoRef.current) return;
+          if (videoRef.current.readyState === 4) {
+            const predictions = await model.estimateFaces(videoRef.current, false);
+            if (predictions.length > 0) {
+              setChecks(prev => prev.map(c => c.label === 'Face detected' ? { ...c, state: 'ok' } : c));
+              return;
+            }
+          }
+          timerId = setTimeout(checkFace, 500);
+        };
+        checkFace();
+      } catch {
+        if (!isActive) return;
+        setChecks(prev => prev.map(c => c.state === 'checking' ? { ...c, state: 'error' } : c));
+      }
+    }
+
+    initCheck();
+
+    return () => {
+      isActive = false;
+      if (timerId) clearTimeout(timerId);
+      stream?.getTracks().forEach(t => t.stop());
+    };
   }, []);
 
   const allOk = checks.every(c => c.state === 'ok');
@@ -64,14 +123,13 @@ export function InstructionsPage() {
   const examHighlights: [string, LucideIcon][] = [
     [`${exam?.questions.length ?? '—'} Questions`, FileText],
     [`${exam?.duration ?? '—'} Minutes`, Clock],
-    [exam ? `${Math.round((exam.passingMarks / exam.totalMarks) * 100)}% to Pass` : '— to Pass', Star],
+    [exam ? `${exam.passingMarks}% to Pass` : '— to Pass', Star],
   ];
 
   return (
     <div className="min-h-screen bg-surface-2 dark:bg-surface-dark-2 font-sans py-10 px-4">
-      {/* Header */}
       <div className="max-w-2xl mx-auto mb-6 flex items-center justify-between">
-        <button onClick={() => navigate('/')} className="flex items-center gap-2 text-gray-500 hover:text-brand-600 transition-colors text-sm font-medium">
+        <button onClick={() => navigate('/student')} className="flex items-center gap-2 text-gray-500 hover:text-brand-600 transition-colors text-sm font-medium">
           ← Back
         </button>
         <div className="flex items-center gap-2">
@@ -83,8 +141,6 @@ export function InstructionsPage() {
       </div>
 
       <div className="max-w-2xl mx-auto space-y-4 page-enter">
-
-        {/* Exam header */}
         <div className="card p-6 bg-gradient-to-br from-brand-50 to-indigo-50 dark:from-brand-900/20 dark:to-indigo-900/20 border-brand-100 dark:border-brand-800">
           <div className="flex items-center gap-4">
             <div className="w-12 h-12 rounded-xl bg-brand-600 flex items-center justify-center flex-shrink-0">
@@ -106,7 +162,6 @@ export function InstructionsPage() {
           </div>
         </div>
 
-        {/* Rules */}
         <div className="card p-6">
           <h2 className="font-sora font-bold text-gray-900 dark:text-white mb-4">Instructions — Read carefully</h2>
           <ul className="space-y-3">
@@ -115,27 +170,33 @@ export function InstructionsPage() {
                 {r.allow
                   ? <CheckCircle size={15} className="text-green-500 flex-shrink-0 mt-0.5" />
                   : <AlertCircle size={15} className="text-red-500 flex-shrink-0 mt-0.5" />}
-                <span dangerouslySetInnerHTML={{ __html: r.text.replace(/\b(camera|microphone|tab|copy|paste|right-click)\b/gi, '<strong>$&</strong>') }} />
+                <span>
+                  {r.parts.map((part, idx) =>
+                    HIGHLIGHT_TERMS.has(part) ? <strong key={idx}>{part}</strong> : <span key={idx}>{part}</span>
+                  )}
+                </span>
               </li>
             ))}
           </ul>
         </div>
 
-        {/* Camera check */}
         <div className="card p-6">
           <h2 className="font-sora font-bold text-gray-900 dark:text-white mb-4">System Check</h2>
           <div className="grid grid-cols-2 gap-3">
-            {/* Camera preview */}
             <div className="aspect-[4/3] bg-gradient-to-br from-gray-900 to-gray-800 rounded-xl flex items-center justify-center relative overflow-hidden">
-              <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-brand-500 to-indigo-500 text-white font-bold text-xl flex items-center justify-center">
-                {user?.name?.[0] ?? 'A'}
-              </div>
+              <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
+              {!hasStream && (
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-brand-500 to-indigo-500 text-white font-bold text-xl flex items-center justify-center">
+                    {user?.name?.[0] ?? 'A'}
+                  </div>
+                </div>
+              )}
               <div className="absolute top-2 left-2 flex items-center gap-1 bg-red-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-md">
                 <span className="w-1.5 h-1.5 bg-white rounded-full animate-pulse-dot" /> LIVE
               </div>
             </div>
 
-            {/* Check list */}
             <div className="flex flex-col justify-center gap-2.5">
               {checks.map(c => (
                 <div key={c.label} className="flex items-center gap-2.5 text-sm">
@@ -154,7 +215,6 @@ export function InstructionsPage() {
           </div>
         </div>
 
-        {/* Agree + Start */}
         <div className="card p-5">
           <label className="flex items-start gap-3 cursor-pointer">
             <input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)}
@@ -180,6 +240,7 @@ export function InstructionsPage() {
               setStarting(true);
               try {
                 const attempt = await attemptService.startAttempt(examId);
+                document.documentElement.requestFullscreen?.().catch(() => {});
                 navigate(`/exam/${examId}?attemptId=${attempt.id}`);
               } catch (err) {
                 const message = (err as { message?: string } | null)?.message || 'Could not start the exam. Please try again.';

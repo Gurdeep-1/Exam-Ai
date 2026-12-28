@@ -1,5 +1,5 @@
 import api from './api';
-import type { Exam, ExamSummary, Question, ExamStats, PaginatedResponse } from '../types';
+import type { Exam, ExamStatus, ExamSummary, Question, PaginatedResponse } from '../types';
 
 export const examService = {
   async getExams(params?: { status?: string; page?: number; limit?: number }) {
@@ -32,6 +32,11 @@ export const examService = {
     return data.data;
   },
 
+  async updateStatus(id: string, status: ExamStatus): Promise<Exam> {
+    const { data } = await api.patch<{ data: Exam }>(`/exams/${id}/status`, { status });
+    return data.data;
+  },
+
   async deleteExam(id: string): Promise<void> {
     await api.delete(`/exams/${id}`);
   },
@@ -50,8 +55,8 @@ export const examService = {
     await api.delete(`/exams/${examId}/questions/${questionId}`);
   },
 
-  async getStats(): Promise<ExamStats> {
-    const { data } = await api.get<{ data: ExamStats }>('/exams/stats');
+  async getStats(): Promise<{ activeExams: number; totalExams: number; studentsOnline: number }> {
+    const { data } = await api.get<{ data: { activeExams: number; totalExams: number; studentsOnline: number } }>('/exams/stats');
     return data.data;
   },
 };

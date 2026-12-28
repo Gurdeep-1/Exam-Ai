@@ -1,24 +1,27 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import type { Exam, Answer, ProctorStatus, FlagType } from '../types';
+import type { Exam, Answer, ProctorStatus, FlagType, FlagSeverity } from '../types';
 import { socketService }  from '../services/socketService';
 import { examService }    from '../services/examService';
 import { attemptService } from '../services/attemptService';
 
 interface UseExamReturn {
-  exam:           Exam | null;
-  answers:        Map<string, Answer>;
-  currentIndex:   number;
-  timeRemaining:  number;
-  proctorStatus:  ProctorStatus;
-  isSubmitted:    boolean;
-  isLoading:      boolean;
-  error:          string | null;
-  tabSwitches:    number;
-  selectAnswer:   (questionId: string, optionId: string) => void;
-  clearAnswer:    (questionId: string) => void;
-  goToQuestion:   (index: number) => void;
-  submitExam:     () => Promise<void>;
-  raiseFlag:      (type: FlagType, description: string) => void;
+  exam:             Exam | null;
+  answers:          Map<string, Answer>;
+  currentIndex:     number;
+  timeRemaining:    number;
+  proctorStatus:    ProctorStatus;
+  isSubmitted:      boolean;
+  isLoading:        boolean;
+  error:            string | null;
+  tabSwitches:      number;
+  selectAnswer:     (questionId: string, optionId: string) => void;
+  clearAnswer:      (questionId: string) => void;
+  goToQuestion:     (index: number) => void;
+  submitExam:       () => Promise<void>;
+  raiseFlag:        (type: FlagType, description: string, severity?: FlagSeverity) => void;
+  updateFaceStatus: (status: ProctorStatus['faceDetected'], flagType?: FlagType, description?: string) => void;
+  updateEyeStatus:  (status: ProctorStatus['eyeContact'], flagType?: FlagType, description?: string) => void;
+  updateAudioStatus:(status: ProctorStatus['audioNormal'], flagType?: FlagType, description?: string) => void;
 }
 
 export function useExam(examId: string, attemptId: string): UseExamReturn {
@@ -42,48 +45,144 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
   const timerRef       = useRef<ReturnType<typeof setInterval>>();
   const heartbeatRef   = useRef<ReturnType<typeof setInterval>>();
   const tabSwitchCount = useRef(0);
+  const lastBlurTime   = useRef(0);
+  const submittingRef  = useRef(false);
+  const answerSaveQueue = useRef(new Map<string, Promise<unknown>>());
 
-  // ── Load exam ──────────────────────────────────────────
+  // ── Load exam & restore attempt state ──────────────────
   useEffect(() => {
-    examService.getExamForStudent(examId)
-      .then((e) => {
-        setExam(e as unknown as Exam);
-        setTimeRemaining(e.duration * 60);
+    let active = true;
+    Promise.all([
+      examService.getExamForStudent(examId),
+      attemptService.getAttempt(attemptId).catch(() => null),
+    ])
+      .then(([examData, attemptData]) => {
+        if (!active) return;
+        setExam(examData as unknown as Exam);
+
+        const totalSec = (examData.duration || 30) * 60;
+        let remaining = totalSec;
+
+        if (attemptData) {
+          if (attemptData.status !== 'in_progress') {
+            setIsSubmitted(true);
+            window.dispatchEvent(new CustomEvent('proctor:auto_submitted'));
+          }
+
+          if (attemptData.startedAt) {
+            const elapsed = Math.floor((Date.now() - new Date(attemptData.startedAt).getTime()) / 1000);
+            if (!Number.isNaN(elapsed) && elapsed >= 0) {
+              remaining = Math.max(0, Math.min(totalSec, totalSec - elapsed));
+            }
+          } else if (typeof attemptData.timeRemaining === 'number') {
+            remaining = Math.max(0, attemptData.timeRemaining);
+          }
+
+          if (Array.isArray(attemptData.answers) && attemptData.answers.length > 0) {
+            const restored = new Map<string, Answer>();
+            for (const a of attemptData.answers) {
+              if (a.selectedOptionId) {
+                restored.set(String(a.questionId), {
+                  questionId: String(a.questionId),
+                  selectedOptionId: a.selectedOptionId,
+                  markedForReview: Boolean(a.markedForReview),
+                  timeSpent: a.timeSpent ?? 0,
+                });
+              }
+            }
+            setAnswers(restored);
+          }
+
+          if (Array.isArray(attemptData.flags) && attemptData.flags.length > 0) {
+            const fc = attemptData.flags.length;
+            setProctorStatus(s => ({
+              ...s,
+              flagCount: fc,
+              integrityScore: Math.max(0, 100 - fc * 10),
+            }));
+          }
+        }
+
+        setTimeRemaining(remaining);
         setIsLoading(false);
       })
-      .catch((err) => { setError(err.message); setIsLoading(false); });
-  }, [examId]);
+      .catch((err) => {
+        if (!active) return;
+        setError(err?.message || 'Could not load exam');
+        setIsLoading(false);
+      });
+
+    return () => { active = false; };
+  }, [examId, attemptId]);
+
+  const raiseFlag = useCallback((type: FlagType, description: string, severity: FlagSeverity = 'medium') => {
+    socketService.sendFlag(examId, attemptId, {
+      type, description, severity, timestamp: new Date(),
+    });
+  }, [examId, attemptId]);
+
+  const queueAnswerSave = useCallback((questionId: string, selectedOptionId: string | null) => {
+    const previous = answerSaveQueue.current.get(questionId) ?? Promise.resolve();
+    const next = previous.catch(() => {}).then(() =>
+      attemptService.saveAnswer(attemptId, { questionId, selectedOptionId })
+    );
+    answerSaveQueue.current.set(questionId, next);
+    void next.finally(() => {
+      if (answerSaveQueue.current.get(questionId) === next) answerSaveQueue.current.delete(questionId);
+    }).catch(() => {});
+    return next;
+  }, [attemptId]);
+
+  const finalizeSubmission = useCallback(async (auto = false) => {
+    if (submittingRef.current || isSubmitted) return;
+    submittingRef.current = true;
+    setIsSubmitted(true);
+    clearInterval(timerRef.current);
+    clearInterval(heartbeatRef.current);
+
+    try {
+      await Promise.all(answerSaveQueue.current.values());
+      await attemptService.submitAttempt(attemptId);
+    } catch (error) {
+      submittingRef.current = false;
+      setIsSubmitted(false);
+      throw error;
+    }
+
+    if (auto) {
+      window.dispatchEvent(new CustomEvent('proctor:auto_submitted'));
+    }
+  }, [isSubmitted, attemptId]);
 
   // ── Socket + timer setup ───────────────────────────────
   useEffect(() => {
-    if (!exam) return;
+    if (!exam || isSubmitted) return;
 
-    // Connect and join
     socketService.connect();
     socketService.joinExam(examId, attemptId);
 
-    // Listen for admin warnings
     socketService.onWarning(({ message }) => {
-      // Surface warning to UI via proctorStatus
       setProctorStatus(s => ({ ...s, flagCount: s.flagCount + 1, integrityScore: Math.max(0, s.integrityScore - 10) }));
       window.dispatchEvent(new CustomEvent('proctor:alert', { detail: message }));
     });
 
-    // Listen for termination
     socketService.onTerminated(({ reason }) => {
       setIsSubmitted(true);
+      clearInterval(timerRef.current);
       window.dispatchEvent(new CustomEvent('proctor:terminated', { detail: reason }));
     });
 
-    // Timer
     timerRef.current = setInterval(() => {
       setTimeRemaining(t => {
-        if (t <= 1) { clearInterval(timerRef.current); handleAutoSubmit(); return 0; }
+        if (t <= 1) {
+          clearInterval(timerRef.current);
+          finalizeSubmission(true).catch(() => {});
+          return 0;
+        }
         return t - 1;
       });
     }, 1000);
 
-    // Heartbeat every 5s
     heartbeatRef.current = setInterval(() => {
       setProctorStatus(s => {
         socketService.sendHeartbeat(attemptId, s);
@@ -97,43 +196,97 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
       socketService.off('proctor:warning');
       socketService.off('exam:terminated');
     };
-  }, [exam, examId, attemptId]);
+  }, [exam, examId, attemptId, isSubmitted, finalizeSubmission]);
 
-  // ── Security: Tab switch detection ────────────────────
+  // ── Security: Tab switch, blur, clipboard & fullscreen ─
   useEffect(() => {
+    function handleSwitch(reason: string) {
+      if (isSubmitted) return;
+      const now = Date.now();
+      if (now - lastBlurTime.current < 1000) return;
+      lastBlurTime.current = now;
+
+      tabSwitchCount.current++;
+      setTabSwitches(tabSwitchCount.current);
+      setProctorStatus(s => ({
+        ...s,
+        tabFocus: tabSwitchCount.current >= 3 ? 'flag' : 'warn',
+        flagCount: s.flagCount + 1,
+        integrityScore: Math.max(0, s.integrityScore - 15),
+      }));
+      raiseFlag('tab_switch', `${reason} (${tabSwitchCount.current}×)`, tabSwitchCount.current >= 3 ? 'high' : 'medium');
+      window.dispatchEvent(new CustomEvent('proctor:alert', {
+        detail: `Tab/window switch detected (${tabSwitchCount.current}×). Please stay on the exam screen!`,
+      }));
+    }
+
     function onVisibilityChange() {
-      if (document.hidden && !isSubmitted) {
-        tabSwitchCount.current++;
-        setTabSwitches(tabSwitchCount.current);
+      if (document.hidden) handleSwitch('Tab switch / backgrounded');
+    }
+
+    function onWindowBlur() {
+      handleSwitch('Window lost focus');
+    }
+
+    function onFullscreenChange() {
+      if (!document.fullscreenElement && !isSubmitted) {
         setProctorStatus(s => ({
           ...s,
-          tabFocus: tabSwitchCount.current >= 3 ? 'flag' : 'warn',
           flagCount: s.flagCount + 1,
-          integrityScore: Math.max(0, s.integrityScore - 15),
+          integrityScore: Math.max(0, s.integrityScore - 10),
         }));
-        raiseFlag('tab_switch', `Tab switch detected (${tabSwitchCount.current}×)`);
+        raiseFlag('fullscreen_exit', 'Student exited fullscreen mode', 'medium');
+        window.dispatchEvent(new CustomEvent('proctor:alert', {
+          detail: 'Fullscreen exited. Please remain in fullscreen during the exam.',
+        }));
       }
     }
 
-    function onContextMenu(e: MouseEvent) { e.preventDefault(); }
-    function onCopy(e: ClipboardEvent)    { e.preventDefault(); raiseFlag('copy_attempt', 'Copy attempt'); }
+    function onContextMenu(e: MouseEvent) {
+      e.preventDefault();
+      window.dispatchEvent(new CustomEvent('proctor:alert', {
+        detail: 'Right-click is disabled during the exam.',
+      }));
+    }
+
+    function onCopy(e: ClipboardEvent) {
+      e.preventDefault();
+      raiseFlag('copy_attempt', 'Copy attempt detected', 'medium');
+      window.dispatchEvent(new CustomEvent('proctor:alert', {
+        detail: 'Copying is disabled during the exam.',
+      }));
+    }
+
+    function onCut(e: ClipboardEvent)   { e.preventDefault(); }
+    function onPaste(e: ClipboardEvent) { e.preventDefault(); }
+
     function onKeyDown(e: KeyboardEvent) {
-      const block = (e.ctrlKey || e.metaKey) && ['c','v','a','u','s','p'].includes(e.key.toLowerCase());
-      if (block || e.key === 'F12') { e.preventDefault(); }
+      const block = (e.ctrlKey || e.metaKey) && ['c', 'v', 'x', 'a', 'u', 's', 'p'].includes(e.key.toLowerCase());
+      if (block || e.key === 'F12') {
+        e.preventDefault();
+      }
     }
 
     document.addEventListener('visibilitychange', onVisibilityChange);
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    window.addEventListener('blur',               onWindowBlur);
     document.addEventListener('contextmenu',      onContextMenu);
     document.addEventListener('copy',             onCopy);
+    document.addEventListener('cut',              onCut);
+    document.addEventListener('paste',            onPaste);
     document.addEventListener('keydown',          onKeyDown);
 
     return () => {
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+      window.removeEventListener('blur',               onWindowBlur);
       document.removeEventListener('contextmenu',      onContextMenu);
       document.removeEventListener('copy',             onCopy);
+      document.removeEventListener('cut',              onCut);
+      document.removeEventListener('paste',            onPaste);
       document.removeEventListener('keydown',          onKeyDown);
     };
-  }, [isSubmitted]);
+  }, [isSubmitted, raiseFlag]);
 
   // ── Actions ────────────────────────────────────────────
   const selectAnswer = useCallback((questionId: string, optionId: string) => {
@@ -148,47 +301,80 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
       });
       return next;
     });
-    attemptService.saveAnswer(attemptId, { questionId, selectedOptionId: optionId }).catch(() => {});
-  }, [attemptId]);
+    queueAnswerSave(questionId, optionId).catch(() => {});
+  }, [queueAnswerSave]);
 
   const clearAnswer = useCallback((questionId: string) => {
     if (!questionId) return;
     setAnswers(prev => {
       const next = new Map(prev);
-      next.set(questionId, { ...next.get(questionId)!, selectedOptionId: null });
+      next.delete(questionId);
       return next;
     });
-    attemptService.saveAnswer(attemptId, { questionId, selectedOptionId: null }).catch(() => {});
-  }, [attemptId]);
+    queueAnswerSave(questionId, null).catch(() => {});
+  }, [queueAnswerSave]);
 
   const goToQuestion = useCallback((index: number) => {
     setCurrentIndex(index);
   }, []);
 
-  const raiseFlag = useCallback((type: FlagType, description: string) => {
-    socketService.sendFlag(examId, attemptId, {
-      type, description, severity: 'medium', timestamp: new Date(),
+  const updateFaceStatus = useCallback((status: ProctorStatus['faceDetected'], flagType?: FlagType, description?: string) => {
+    setProctorStatus(prev => {
+      if (prev.faceDetected === status && !flagType) return prev;
+      const penalty = status === 'flag' ? 10 : status === 'warn' ? 5 : 0;
+      return {
+        ...prev,
+        faceDetected: status,
+        flagCount: flagType ? prev.flagCount + 1 : prev.flagCount,
+        integrityScore: Math.max(0, prev.integrityScore - penalty),
+      };
     });
-  }, [examId, attemptId]);
+    if (flagType && description) {
+      raiseFlag(flagType, description, status === 'flag' ? 'high' : 'medium');
+    }
+  }, [raiseFlag]);
 
-  const handleAutoSubmit = useCallback(async () => {
-    if (isSubmitted) return;
-    setIsSubmitted(true);
-    clearInterval(timerRef.current);
-    socketService.submitExam(examId, attemptId, 0);
-  }, [isSubmitted, examId, attemptId]);
+  const updateEyeStatus = useCallback((status: ProctorStatus['eyeContact'], flagType?: FlagType, description?: string) => {
+    setProctorStatus(prev => {
+      if (prev.eyeContact === status && !flagType) return prev;
+      const penalty = flagType ? (status === 'flag' ? 8 : 4) : 0;
+      return {
+        ...prev,
+        eyeContact: status,
+        flagCount: flagType ? prev.flagCount + 1 : prev.flagCount,
+        integrityScore: Math.max(0, prev.integrityScore - penalty),
+      };
+    });
+    if (flagType && description) {
+      raiseFlag(flagType, description, status === 'flag' ? 'medium' : 'low');
+    }
+  }, [raiseFlag]);
+
+  const updateAudioStatus = useCallback((status: ProctorStatus['audioNormal'], flagType?: FlagType, description?: string) => {
+    setProctorStatus(prev => {
+      if (prev.audioNormal === status && !flagType) return prev;
+      const penalty = flagType ? 8 : 0;
+      return {
+        ...prev,
+        audioNormal: status,
+        flagCount: flagType ? prev.flagCount + 1 : prev.flagCount,
+        integrityScore: Math.max(0, prev.integrityScore - penalty),
+      };
+    });
+    if (flagType && description) {
+      raiseFlag(flagType, description, 'medium');
+    }
+  }, [raiseFlag]);
 
   const submitExam = useCallback(async () => {
-    if (isSubmitted) return;
-    setIsSubmitted(true);
-    clearInterval(timerRef.current);
-    socketService.submitExam(examId, attemptId, answers.size);
-  }, [isSubmitted, examId, attemptId, answers]);
+    await finalizeSubmission(false);
+  }, [finalizeSubmission]);
 
   return {
     exam, answers, currentIndex, timeRemaining,
     proctorStatus, isSubmitted, isLoading, error,
     tabSwitches, selectAnswer, clearAnswer,
     goToQuestion, submitExam, raiseFlag,
+    updateFaceStatus, updateEyeStatus, updateAudioStatus,
   };
 }

@@ -26,6 +26,7 @@ export function useProctor(examId: string): UseProctorReturn {
   const [recentFlags, setRecentFlags] = useState<Array<ProctoringFlag & { studentName: string }>>([]);
 
   useEffect(() => {
+    if (!examId) return;
     socketService.connect();
     socketService.joinProctorRoom(examId);
 
@@ -33,8 +34,36 @@ export function useProctor(examId: string): UseProctorReturn {
     socketService.onSnapshot((snapshot) => {
       setSessions(prev => {
         const next = new Map(prev);
-        Object.entries(snapshot).forEach(([sid, status]) => {
-          if (next.has(sid)) next.get(sid)!.status = status;
+        Object.entries(snapshot).forEach(([sid, entry]) => {
+          const raw = entry as ProctorStatus & { name?: string; lastSeen?: string };
+          const existing = next.get(sid);
+          const cleanStatus: ProctorStatus = {
+            faceDetected: raw.faceDetected ?? 'ok',
+            eyeContact: raw.eyeContact ?? 'ok',
+            audioNormal: raw.audioNormal ?? 'ok',
+            tabFocus: raw.tabFocus ?? 'ok',
+            flagCount: raw.flagCount ?? 0,
+            integrityScore: raw.integrityScore ?? 100,
+          };
+          if (existing) {
+            next.set(sid, {
+              ...existing,
+              name: raw.name || existing.name,
+              status: cleanStatus,
+              lastSeen: raw.lastSeen ? new Date(raw.lastSeen) : new Date(),
+              isActive: true,
+            });
+          } else {
+            next.set(sid, {
+              studentId: sid,
+              name: raw.name || sid,
+              status: cleanStatus,
+              joinedAt: raw.lastSeen ? new Date(raw.lastSeen) : new Date(),
+              lastSeen: raw.lastSeen ? new Date(raw.lastSeen) : new Date(),
+              flags: [],
+              isActive: true,
+            });
+          }
         });
         return next;
       });

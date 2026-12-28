@@ -55,13 +55,13 @@ export function HomePage() {
           <div className="max-w-2xl">
             <span className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-brand-50 border border-brand-100 text-brand-700 text-xs font-semibold rounded-full mb-6">
               <span className="w-1.5 h-1.5 bg-brand-500 rounded-full animate-pulse-dot" />
-              React + TypeScript + Express + Socket.IO
+              React + TypeScript + FastAPI + Socket.IO
             </span>
             <h1 className="font-sora text-5xl font-extrabold leading-[1.1] tracking-tight text-gray-900 dark:text-white mb-5">
               The Future of<br/><span className="text-gradient">Secure Online</span><br/>Examinations
             </h1>
             <p className="text-lg text-gray-500 dark:text-gray-400 mb-8 leading-relaxed">
-              ExamAI is a full-stack exam platform built with a proper multi-file architecture — React, TypeScript, Express, Socket.IO, JWT auth, Mongoose, and Tailwind CSS.
+              ExamAI is a full-stack exam platform built with a clean multi-layer architecture — React, TypeScript, FastAPI, Socket.IO, JWT auth, MongoDB/Beanie, and Tailwind CSS.
             </p>
             <div className="flex gap-3 flex-wrap">
               <button onClick={() => navigate('/login', { state: { role: 'admin' } })}
@@ -130,7 +130,7 @@ export function HomePage() {
           <h2 className="font-sora text-3xl font-extrabold text-white mb-3">Built with a real stack</h2>
           <p className="text-gray-400 mb-10">No single-file hacks. Proper separation of concerns, typed throughout.</p>
           <div className="flex flex-wrap justify-center gap-3">
-            {['React 18','TypeScript','Vite','Tailwind CSS','React Router','Zustand','React Query','React Hook Form','Zod','Express.js','Socket.IO','JWT','bcrypt','Mongoose','MongoDB','Winston','Helmet','Rate-Limit','Recharts','Lucide'].map(t => (
+            {['React 18','TypeScript','Vite','Tailwind CSS','React Router','TensorFlow.js','BlazeFace','React Hook Form','FastAPI','Python','Socket.IO','JWT','bcrypt','Beanie ODM','MongoDB','Pydantic','SlowAPI','Structlog','Recharts','Lucide'].map(t => (
               <span key={t} className="px-3.5 py-1.5 bg-white/10 border border-white/15 text-white/80 text-sm font-medium rounded-xl">
                 {t}
               </span>
@@ -149,7 +149,7 @@ export function HomePage() {
 
       {/* Footer */}
       <footer className="bg-gray-950 text-gray-500 text-sm py-8 text-center border-t border-gray-800">
-        © 2026 ExamAI. Built with React + TypeScript + Express + Socket.IO.
+        © 2026 ExamAI. Built with React + TypeScript + FastAPI + Socket.IO.
       </footer>
     </div>
   );

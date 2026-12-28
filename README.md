@@ -1,6 +1,6 @@
 # ExamAI — Secure Online Examination Platform
 
-A production-grade, full-stack examination system with AI proctoring, real-time monitoring, role-based access control, and instant auto-grading.
+A full-stack examination system with live AI proctoring, real-time monitoring, role-based access control, and instant auto-grading.
 
 ---
 
@@ -9,16 +9,15 @@ A production-grade, full-stack examination system with AI proctoring, real-time 
 | Layer        | Technology |
 |--------------|-----------|
 | Frontend     | React 18, TypeScript, Vite, Tailwind CSS |
-| State        | Zustand, React Query, React Hook Form, Zod |
+| AI Proctoring| TensorFlow.js, BlazeFace, Web Audio API |
 | Routing      | React Router v6 (protected routes per role) |
-| Backend      | Express.js (Node 22) |
-| Real-time    | Socket.IO (live proctoring events) |
-| Auth         | JWT (access + refresh tokens, memory-only storage) |
-| Database     | MongoDB + Mongoose |
-| Security     | Helmet, CORS, Rate Limiting, bcrypt, input validation |
-| Logging      | Winston (file + console, rotating logs) |
-| Icons        | Lucide React |
-| Charts       | Recharts |
+| Backend      | FastAPI (Python 3.9+, Uvicorn ASGI) |
+| Real-time    | Socket.IO (`python-socketio` + `socket.io-client`) |
+| Auth         | JWT (access + refresh tokens, memory-only access token) |
+| Database     | MongoDB + Motor + Beanie ODM |
+| Security     | Security headers, CORS, SlowAPI rate limiting, bcrypt, Pydantic validation |
+| Logging      | Structlog (JSON file + console logs) |
+| Icons/Charts | Lucide React, Recharts |
 
 ---
 
@@ -28,72 +27,42 @@ A production-grade, full-stack examination system with AI proctoring, real-time 
 examai-pro/
 ├── index.html                      # Vite entry
 ├── package.json
-├── vite.config.ts                  # Aliases, proxy, code splitting
-├── tailwind.config.js              # Custom tokens
+├── vite.config.ts                  # Aliases, proxy (/api, /socket.io -> :5001), chunks
+├── tailwind.config.js
 ├── tsconfig.json
 │
-├── server/                         # Express backend
-│   ├── index.js                    # App bootstrap, middleware, routes
-│   ├── sockets/index.js            # Socket.IO real-time events
-│   ├── models/
-│   │   ├── User.js                 # Mongoose user schema
-│   │   ├── Exam.js                 # Exam + questions schema
-│   │   └── Attempt.js             # Student attempt + auto-grading
-│   ├── routes/
-│   │   ├── auth.js                 # Login, register, refresh, me
-│   │   ├── exams.js                # Exam CRUD + question management
-│   │   ├── attempts.js             # Start, answer, submit
-│   │   ├── results.js              # Results, stats, review
-│   │   ├── proctor.js              # Flags, warnings, terminate
-│   │   └── users.js                # User management (admin)
-│   ├── controllers/                # Business logic (one per resource)
-│   ├── middleware/
-│   │   ├── auth.js                 # JWT verify + role guards
-│   │   ├── errorHandler.js         # Centralized error handling
-│   │   └── validate.js             # express-validator result handler
-│   └── utils/
-│       ├── database.js             # MongoDB connection
-│       └── logger.js               # Winston logger
+├── backend/                        # Python / FastAPI backend
+│   ├── main.py                     # App bootstrap, middleware, lifespan, SPA serving
+│   ├── requirements.txt
+│   ├── tests/                      # FastAPI integration tests
+│   └── app/
+│       ├── config.py               # Pydantic settings (.env)
+│       ├── database.py             # Async Motor + Beanie connection
+│       ├── logger.py               # Structlog setup
+│       ├── socket_manager.py       # Socket.IO real-time events + flag persistence
+│       ├── middleware/auth.py      # JWT verify + role guards
+│       ├── models/                 # Beanie documents (User, Exam, Attempt, Settings)
+│       ├── schemas/                # CamelCase-compatible Pydantic schemas
+│       ├── routers/                # FastAPI routers (auth, exams, attempts, results, proctor, users, settings)
+│       ├── controllers/            # Business logic
+│       └── utils/                  # Shared backend helpers
 │
 └── src/                            # React frontend
-    ├── main.tsx                    # React root
-    ├── App.tsx                     # Router + protected routes
-    ├── index.css                   # Tailwind + custom utilities
-    ├── types/index.ts              # All shared TypeScript interfaces
-    ├── context/
-    │   └── AuthContext.tsx         # Auth state, JWT refresh, roles
-    ├── services/
-    │   ├── api.ts                  # Axios instance + interceptors
-    │   ├── authService.ts          # Auth API calls
-    │   ├── examService.ts          # Exam API calls
-    │   └── socketService.ts        # Socket.IO client (typed)
-    ├── hooks/
-    │   ├── useExam.ts              # Student exam state + security
-    │   └── useProctor.ts           # Admin real-time proctoring state
-    ├── utils/
-    │   └── tokenStorage.ts         # Secure memory-only token storage
+    ├── main.tsx
+    ├── App.tsx
+    ├── types/index.ts
+    ├── context/AuthContext.tsx
+    ├── services/                   # api, authService, examService, attemptService, resultService, proctorService, userService, settingsService, socketService
+    ├── hooks/                      # useExam, useProctor
+    ├── utils/tokenStorage.ts
     ├── components/shared/
-    │   ├── Button.tsx              # Polymorphic button component
-    │   ├── Badge.tsx               # Status chips
-    │   ├── Modal.tsx               # Accessible dialog
-    │   ├── Toast.tsx               # Toast notification system
-    │   └── LoadingScreen.tsx       # Full-page loader
     └── pages/
-        ├── HomePage.tsx            # Public landing page
-        ├── LoginPage.tsx           # Student/Admin login with tabs
-        ├── InstructionsPage.tsx    # Pre-exam camera check + rules
-        ├── NotFoundPage.tsx        # 404 / unauthorized
-        ├── admin/
-        │   ├── AdminLayout.tsx     # Sidebar + header shell
-        │   ├── Dashboard.tsx       # Stats, exam table, flag alerts, chart
-        │   ├── ExamsPage.tsx       # Exam list + create/edit modal
-        │   ├── StudentsPage.tsx    # Student table + profile modal
-        │   ├── ProctorPage.tsx     # Live feeds + AI log + detail overlay
-        │   ├── ResultsPage.tsx     # Leaderboard + distribution + q-analysis
-        │   └── SettingsPage.tsx    # Toggle switches for proctoring config
-        └── student/
-            ├── ExamPage.tsx        # Full exam interface + security hooks
-            └── ResultPage.tsx      # Score ring + answer review
+        ├── HomePage.tsx
+        ├── LoginPage.tsx
+        ├── InstructionsPage.tsx
+        ├── NotFoundPage.tsx
+        ├── admin/                  # AdminLayout, Dashboard, Exams, StudentsPage, ProctorPage, ResultsPage, SettingsPage
+        └── student/                # StudentDashboard, ExamPage, ResultPage
 ```
 
 ---
@@ -102,109 +71,47 @@ examai-pro/
 
 ### Prerequisites
 - Node.js 18+
-- MongoDB (local or Atlas)
+- Python 3.9+
+- MongoDB 6+ (local or MongoDB Atlas)
 
 ### Setup
 
 ```bash
-# 1. Clone and install
-git clone https://github.com/your-org/examai-pro
-cd examai-pro
+# 1. Install frontend dependencies
 npm install
 
-# 2. Configure environment
-cp .env.example .env
-# Edit .env — set MONGODB_URI, JWT_SECRET, JWT_REFRESH_SECRET
+# 2. Set up Python backend virtual environment
+cd backend
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+cd ..
 
-# 3. Run in development (client + server concurrently)
+# 3. Configure environment
+cp .env.example .env
+# Edit .env — set MONGODB_URI, JWT_SECRET, JWT_REFRESH_SECRET,
+# BOOTSTRAP_ADMIN_NAME, BOOTSTRAP_ADMIN_EMAIL, BOOTSTRAP_ADMIN_PASSWORD
+
+# 4. Run in development (React + FastAPI concurrently)
 npm run dev
 ```
 
 - **Client** → http://localhost:3000
-- **Server** → http://localhost:5000
-- **API**    → http://localhost:5000/api
+- **Server** → http://localhost:5001
+- **API**    → http://localhost:5001/api
+- **Docs**   → http://localhost:5001/api/docs
 
-### Demo Credentials
+### First Administrator
 
-| Role  | Email | Password |
-|-------|-------|----------|
-| Admin | admin@examai.in | Admin@123 |
-| Student | aditya@student.examai.in | Student@123 |
+Set `BOOTSTRAP_ADMIN_NAME`, `BOOTSTRAP_ADMIN_EMAIL`, and `BOOTSTRAP_ADMIN_PASSWORD` in `.env` before starting with an empty database. The backend creates this administrator once. Admins can create student accounts from the Students page.
 
 ---
 
-## Security Features
+## Testing
 
-| Feature | Implementation |
-|---------|---------------|
-| JWT Auth | Access token (15m) + refresh token (7d), access token stored in memory only |
-| Password hashing | bcrypt with 12 rounds |
-| Rate limiting | 100 req/15min global, 10 req/15min on auth routes |
-| Helmet | CSP, HSTS, X-Frame, noSniff, referrer policy |
-| Input validation | express-validator on every route |
-| CORS | Restricted to CLIENT_URL only |
-| Role guards | JWT middleware + `authorize()` on every protected route |
-| Exam security | Right-click, copy, tab-switch, F12, PrintScreen all blocked |
-| Token storage | Access token in JS memory (never localStorage/cookie) |
-
----
-
-## API Reference
-
-### Auth
-| Method | Endpoint | Auth | Description |
-|--------|----------|------|-------------|
-| POST | /api/auth/login | — | Login, returns token + refreshToken |
-| POST | /api/auth/register | — | Register new user |
-| POST | /api/auth/refresh | — | Refresh access token |
-| POST | /api/auth/logout | ✓ | Invalidate session |
-| GET  | /api/auth/me | ✓ | Get current user |
-
-### Exams
-| Method | Endpoint | Role | Description |
-|--------|----------|------|-------------|
-| GET | /api/exams | Any | List exams |
-| POST | /api/exams | Admin | Create exam |
-| GET | /api/exams/:id | Any | Get exam details |
-| PUT | /api/exams/:id | Admin | Update exam |
-| PATCH | /api/exams/:id/publish | Admin | Publish exam |
-| DELETE | /api/exams/:id | Admin | Delete exam |
-
-### Attempts
-| Method | Endpoint | Role | Description |
-|--------|----------|------|-------------|
-| POST | /api/attempts | Student | Start exam |
-| PATCH | /api/attempts/:id/answer | Student | Save answer |
-| POST | /api/attempts/:id/submit | Student | Submit exam |
-| GET | /api/attempts/me | Student | My attempts |
-
----
-
-## Socket.IO Events
-
-### Student → Server
-| Event | Payload | Description |
-|-------|---------|-------------|
-| `exam:join` | `{ examId, attemptId }` | Join exam room |
-| `proctor:heartbeat` | `{ attemptId, status }` | Send AI status every 5s |
-| `proctor:flag` | `{ examId, flag }` | Report a violation |
-| `exam:submit` | `{ examId, score }` | Notify submission |
-
-### Server → Admin
-| Event | Payload | Description |
-|-------|---------|-------------|
-| `proctor:student_join` | student info | Student joined |
-| `proctor:update` | `{ studentId, status }` | Status heartbeat |
-| `proctor:flag` | flag details | Violation detected |
-| `exam:student_submit` | result info | Student submitted |
-
-### Server → Student
-| Event | Payload | Description |
-|-------|---------|-------------|
-| `proctor:warning` | `{ message }` | Admin warning |
-| `exam:terminated` | `{ reason }` | Admin terminated exam |
-
----
-
-## License
-MIT
+```bash
+npm run lint           # ESLint
+npm run client:build   # TypeScript + Vite production build
+npx vitest run         # Frontend unit tests
+npm run test:backend   # FastAPI integration tests
+```

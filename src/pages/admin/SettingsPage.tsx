@@ -1,7 +1,8 @@
-import { useState } from 'react';
-import { Save, Shield, Bell, Database } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Save, Shield, Bell, Database, Loader2 } from 'lucide-react';
 import { Button } from '../../components/shared/Button';
 import { useToast } from '../../components/shared/Toast';
+import { settingsService, type PlatformSettingsData } from '../../services/settingsService';
 
 function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -28,27 +29,64 @@ function SettingRow({ label, desc, checked, onChange }: { label: string; desc: s
 }
 
 export function SettingsPage() {
-  const { success } = useToast();
+  const { success, error } = useToast();
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
 
-  const [proctor, setProctor] = useState({
-    faceDetection: true,
-    eyeTracking: true,
-    tabSwitch: true,
-    audioMonitoring: true,
-    copyPaste: true,
-    autoDisqualify: false,
-    screenshotBlock: true,
+  const [settings, setSettings] = useState<PlatformSettingsData>({
+    proctor: {
+      faceDetection: true,
+      eyeTracking: true,
+      tabSwitch: true,
+      audioMonitoring: true,
+      copyPaste: true,
+      autoDisqualify: false,
+      screenshotBlock: true,
+    },
+    notifications: {
+      emailOnFlag: true,
+      emailOnSubmit: false,
+      smsAlerts: false,
+      dashboardPush: true,
+    },
+    institutionName: '',
+    defaultPassingMarks: 40,
+    maxExamDuration: 180,
   });
 
-  const [notifs, setNotifs] = useState({
-    emailOnFlag: true,
-    emailOnSubmit: false,
-    smsAlerts: false,
-    dashboardPush: true,
-  });
+  useEffect(() => {
+    settingsService.getSettings()
+      .then(setSettings)
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
 
-  const update = <T extends object>(setter: React.Dispatch<React.SetStateAction<T>>) =>
-    (key: keyof T) => (val: boolean) => setter(prev => ({ ...prev, [key]: val }));
+  const updateProctor = (key: keyof PlatformSettingsData['proctor']) => (val: boolean) =>
+    setSettings(prev => ({ ...prev, proctor: { ...prev.proctor, [key]: val } }));
+
+  const updateNotif = (key: keyof PlatformSettingsData['notifications']) => (val: boolean) =>
+    setSettings(prev => ({ ...prev, notifications: { ...prev.notifications, [key]: val } }));
+
+  const handleSave = async () => {
+    try {
+      setSaving(true);
+      const updated = await settingsService.updateSettings(settings);
+      setSettings(updated);
+      success('Settings saved successfully');
+    } catch (err) {
+      error((err as { message?: string } | null)?.message || 'Failed to save settings');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="py-12 text-center text-sm text-gray-400">
+        <Loader2 size={16} className="inline animate-spin mr-2" />Loading settings…
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 page-enter max-w-3xl">
@@ -57,7 +95,6 @@ export function SettingsPage() {
         <p className="text-sm text-gray-500 mt-0.5">Configure AI proctoring, notifications, and platform behaviour</p>
       </div>
 
-      {/* AI Proctoring */}
       <div className="card overflow-hidden">
         <div className="flex items-center gap-2.5 px-6 py-4 border-b border-gray-100 dark:border-surface-dark-4 bg-gray-50 dark:bg-surface-dark-3">
           <Shield size={16} className="text-brand-600" />
@@ -72,14 +109,13 @@ export function SettingsPage() {
             ['copyPaste',      'Copy / Paste Blocking',  'Prevent clipboard access throughout the exam session'],
             ['screenshotBlock','Screenshot Prevention',  'Block PrintScreen and screen-capture attempts'],
             ['autoDisqualify', 'Auto-Disqualify on 3 Flags', 'Automatically end the exam after 3 verified violations'],
-          ] as [keyof typeof proctor, string, string][]).map(([key, label, desc]) => (
+          ] as [keyof PlatformSettingsData['proctor'], string, string][]).map(([key, label, desc]) => (
             <SettingRow key={key} label={label} desc={desc}
-              checked={proctor[key]} onChange={update(setProctor)(key)} />
+              checked={settings.proctor[key]} onChange={updateProctor(key)} />
           ))}
         </div>
       </div>
 
-      {/* Notifications */}
       <div className="card overflow-hidden">
         <div className="flex items-center gap-2.5 px-6 py-4 border-b border-gray-100 dark:border-surface-dark-4 bg-gray-50 dark:bg-surface-dark-3">
           <Bell size={16} className="text-brand-600" />
@@ -91,14 +127,13 @@ export function SettingsPage() {
             ['emailOnSubmit',  'Email on Submission',    'Email notification when a student submits their exam'],
             ['smsAlerts',      'SMS Alerts',             'Send SMS for critical integrity violations'],
             ['dashboardPush',  'Dashboard Push',         'Show live alerts in the admin dashboard sidebar'],
-          ] as [keyof typeof notifs, string, string][]).map(([key, label, desc]) => (
+          ] as [keyof PlatformSettingsData['notifications'], string, string][]).map(([key, label, desc]) => (
             <SettingRow key={key} label={label} desc={desc}
-              checked={notifs[key]} onChange={update(setNotifs)(key)} />
+              checked={settings.notifications[key]} onChange={updateNotif(key)} />
           ))}
         </div>
       </div>
 
-      {/* General */}
       <div className="card overflow-hidden">
         <div className="flex items-center gap-2.5 px-6 py-4 border-b border-gray-100 dark:border-surface-dark-4 bg-gray-50 dark:bg-surface-dark-3">
           <Database size={16} className="text-brand-600" />
@@ -107,20 +142,20 @@ export function SettingsPage() {
         <div className="px-6 py-4 space-y-4">
           <div>
             <label className="label">Institution Name</label>
-            <input className="input max-w-sm" defaultValue="ExamAI Demo Institution" />
+            <input className="input max-w-sm" value={settings.institutionName} onChange={e => setSettings(s => ({ ...s, institutionName: e.target.value }))} />
           </div>
           <div>
             <label className="label">Default Passing Marks (%)</label>
-            <input type="number" className="input max-w-xs" defaultValue={40} />
+            <input type="number" className="input max-w-xs" value={settings.defaultPassingMarks} onChange={e => setSettings(s => ({ ...s, defaultPassingMarks: Number(e.target.value) }))} />
           </div>
           <div>
             <label className="label">Max Exam Duration (minutes)</label>
-            <input type="number" className="input max-w-xs" defaultValue={180} />
+            <input type="number" className="input max-w-xs" value={settings.maxExamDuration} onChange={e => setSettings(s => ({ ...s, maxExamDuration: Number(e.target.value) }))} />
           </div>
         </div>
       </div>
 
-      <Button icon={<Save size={14} />} onClick={() => success('Settings saved successfully')}>
+      <Button icon={<Save size={14} />} loading={saving} onClick={handleSave}>
         Save Changes
       </Button>
     </div>
