@@ -1,13 +1,14 @@
-"""ExamAI — Attempt Beanie document (mirrors Mongoose Attempt.js)."""
+"""ExamAI Attempt model."""
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from enum import Enum
 from typing import Any, List, Optional
 
-from beanie import Document
 from pydantic import BaseModel, Field
+
+from app.models.record import Record
 
 
 class AttemptStatus(str, Enum):
@@ -46,7 +47,7 @@ class ProctorFlag(BaseModel):
     type: FlagType
     severity: FlagSeverity = FlagSeverity.medium
     description: Optional[str] = None
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
     resolved: bool = False
 
 
@@ -64,7 +65,7 @@ def _calc_grade(pct: float) -> str:
     return "F"
 
 
-class Attempt(Document):
+class Attempt(Record):
     exam_id: Any
     student_id: Any
     status: AttemptStatus = AttemptStatus.in_progress
@@ -82,8 +83,7 @@ class Attempt(Document):
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
-    class Settings:
-        name = "attempts"
+    table = "attempts"
 
     def compute_grade(self, exam: Any, auto_submitted: bool = False) -> None:
         """Grade the attempt using the exam's questions and correct answers."""
@@ -92,7 +92,7 @@ class Attempt(Document):
             self.percentage = 0.0
             self.passed = False
             self.grade = "F"
-            self.submitted_at = datetime.utcnow()
+            self.submitted_at = datetime.now(UTC)
             self.status = AttemptStatus.auto_submitted if auto_submitted else AttemptStatus.submitted
             return
 
@@ -114,7 +114,7 @@ class Attempt(Document):
         self.percentage = round((score / total_marks) * 100, 2) if total_marks > 0 else 0.0
         self.passed = self.percentage >= exam.passing_marks
         self.grade = _calc_grade(self.percentage)
-        self.submitted_at = datetime.utcnow()
+        self.submitted_at = datetime.now(UTC)
         self.status = AttemptStatus.auto_submitted if auto_submitted else AttemptStatus.submitted
 
     def to_dict(self) -> dict:

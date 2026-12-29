@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import List, Literal, Optional
+
 from pydantic import Field
 
 from app.schemas import CamelModel
@@ -39,7 +40,7 @@ class CreateExamRequest(CamelModel):
     grade: str = Field(..., min_length=1)
     description: Optional[str] = None
     duration: int = Field(..., ge=5, le=480)
-    passing_marks: int = Field(..., ge=0)
+    passing_marks: int = Field(..., ge=0, le=100)
     scheduled_at: datetime
     ends_at: Optional[datetime] = None
     questions: Optional[List[QuestionIn]] = []
@@ -53,7 +54,7 @@ class UpdateExamRequest(CamelModel):
     grade: Optional[str] = None
     description: Optional[str] = None
     duration: Optional[int] = Field(None, ge=5, le=480)
-    passing_marks: Optional[int] = Field(None, ge=0)
+    passing_marks: Optional[int] = Field(None, ge=0, le=100)
     scheduled_at: Optional[datetime] = None
     ends_at: Optional[datetime] = None
     status: Optional[Literal["draft", "scheduled", "live", "ended", "cancelled"]] = None

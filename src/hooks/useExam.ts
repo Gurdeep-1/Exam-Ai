@@ -42,6 +42,8 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
     integrityScore: 100,
   });
 
+  const deadline = useRef(0);
+  const pendingAnswers = useRef(new Map<string, string | null>());
   const timerRef       = useRef<ReturnType<typeof setInterval>>();
   const heartbeatRef   = useRef<ReturnType<typeof setInterval>>();
   const tabSwitchCount = useRef(0);
@@ -52,11 +54,13 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
   // ── Load exam & restore attempt state ──────────────────
   useEffect(() => {
     let active = true;
-    Promise.all([
-      examService.getExamForStudent(examId),
-      attemptService.getAttempt(attemptId).catch(() => null),
-    ])
-      .then(([examData, attemptData]) => {
+    attemptService.getAttempt(attemptId).then(async attemptData => {
+        if (!active) return;
+        if (attemptData.status !== 'in_progress') {
+          window.dispatchEvent(new CustomEvent('proctor:auto_submitted'));
+          return;
+        }
+        const examData = await examService.getExamForStudent(examId);
         if (!active) return;
         setExam(examData as unknown as Exam);
 
@@ -103,7 +107,11 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
           }
         }
 
-        setTimeRemaining(remaining);
+        deadline.current = Math.min(
+          Date.now() + remaining * 1000,
+          examData.endsAt ? new Date(examData.endsAt).getTime() : Infinity,
+        );
+        setTimeRemaining(Math.max(0, Math.ceil((deadline.current - Date.now()) / 1000)));
         setIsLoading(false);
       })
       .catch((err) => {
@@ -122,16 +130,40 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
   }, [examId, attemptId]);
 
   const queueAnswerSave = useCallback((questionId: string, selectedOptionId: string | null) => {
+    pendingAnswers.current.set(questionId, selectedOptionId);
     const previous = answerSaveQueue.current.get(questionId) ?? Promise.resolve();
     const next = previous.catch(() => {}).then(() =>
       attemptService.saveAnswer(attemptId, { questionId, selectedOptionId })
     );
     answerSaveQueue.current.set(questionId, next);
-    void next.finally(() => {
+    void next.then(() => {
+      if (answerSaveQueue.current.get(questionId) === next) pendingAnswers.current.delete(questionId);
+    }, () => {
+      window.dispatchEvent(new CustomEvent('proctor:alert', {
+        detail: 'An answer could not be saved. Keep this tab open and reconnect before the exam closes.',
+      }));
+    }).finally(() => {
       if (answerSaveQueue.current.get(questionId) === next) answerSaveQueue.current.delete(questionId);
     }).catch(() => {});
     return next;
   }, [attemptId]);
+
+  useEffect(() => {
+    function retryUnsavedAnswers() {
+      if (submittingRef.current || isSubmitted || Date.now() >= deadline.current) return;
+      for (const [id, value] of pendingAnswers.current) {
+        if (!answerSaveQueue.current.has(id)) void queueAnswerSave(id, value).catch(() => {});
+      }
+    }
+    window.addEventListener('online', retryUnsavedAnswers);
+    const retryTimer = window.setInterval(() => {
+      if (navigator.onLine) retryUnsavedAnswers();
+    }, 5000);
+    return () => {
+      window.removeEventListener('online', retryUnsavedAnswers);
+      window.clearInterval(retryTimer);
+    };
+  }, [isSubmitted, queueAnswerSave]);
 
   const finalizeSubmission = useCallback(async (auto = false) => {
     if (submittingRef.current || isSubmitted) return;
@@ -141,7 +173,10 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
     clearInterval(heartbeatRef.current);
 
     try {
-      await Promise.all(answerSaveQueue.current.values());
+      await Promise.allSettled(answerSaveQueue.current.values());
+      if (Date.now() < deadline.current) {
+        await Promise.all(Array.from(pendingAnswers.current, ([id, value]) => queueAnswerSave(id, value)));
+      }
       await attemptService.submitAttempt(attemptId);
     } catch (error) {
       submittingRef.current = false;
@@ -152,14 +187,16 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
     if (auto) {
       window.dispatchEvent(new CustomEvent('proctor:auto_submitted'));
     }
-  }, [isSubmitted, attemptId]);
+  }, [isSubmitted, attemptId, queueAnswerSave]);
 
   // ── Socket + timer setup ───────────────────────────────
   useEffect(() => {
     if (!exam || isSubmitted) return;
 
-    socketService.connect();
-    socketService.joinExam(examId, attemptId);
+    const socket = socketService.connect();
+    const joinRoom = () => socketService.joinExam(examId, attemptId);
+    socket.on('connect', joinRoom);
+    if (socket.connected) joinRoom();
 
     socketService.onWarning(({ message }) => {
       setProctorStatus(s => ({ ...s, flagCount: s.flagCount + 1, integrityScore: Math.max(0, s.integrityScore - 10) }));
@@ -173,14 +210,13 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
     });
 
     timerRef.current = setInterval(() => {
-      setTimeRemaining(t => {
-        if (t <= 1) {
-          clearInterval(timerRef.current);
-          finalizeSubmission(true).catch(() => {});
-          return 0;
-        }
-        return t - 1;
-      });
+      const remaining = Math.max(0, Math.ceil((deadline.current - Date.now()) / 1000));
+      setTimeRemaining(remaining);
+      if (remaining === 0) {
+        finalizeSubmission(true).catch(() => {
+          window.dispatchEvent(new CustomEvent('proctor:alert', { detail: 'Reconnecting to submit the exam.' }));
+        });
+      }
     }, 1000);
 
     heartbeatRef.current = setInterval(() => {
@@ -191,6 +227,8 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
     }, 5000);
 
     return () => {
+      socket.off('connect', joinRoom);
+      socketService.disconnect();
       clearInterval(timerRef.current);
       clearInterval(heartbeatRef.current);
       socketService.off('proctor:warning');

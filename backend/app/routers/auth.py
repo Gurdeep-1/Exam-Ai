@@ -1,12 +1,17 @@
 """ExamAI — Auth router (replaces routes/auth.js)."""
 from fastapi import APIRouter, Depends, Request
+from slowapi import Limiter
+from slowapi.util import get_remote_address
 
 from app.config import get_settings
 from app.controllers import auth as ctrl
 from app.middleware.auth import get_current_user
-from app.schemas.auth import ChangePasswordRequest, LoginRequest, RefreshRequest, RegisterRequest
-from slowapi import Limiter
-from slowapi.util import get_remote_address
+from app.schemas.auth import (
+    ChangePasswordRequest,
+    LoginRequest,
+    RefreshRequest,
+    RegisterRequest,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 _settings = get_settings()

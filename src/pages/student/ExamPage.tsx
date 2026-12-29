@@ -134,6 +134,8 @@ function ActiveExamContent({
 
   const {
     exam,
+    error: loadError,
+    isLoading,
     answers,
     currentIndex,
     timeRemaining,
@@ -150,6 +152,8 @@ function ActiveExamContent({
 
   // ── Webcam, Live AI BlazeFace + Eye Gaze + Web Audio Monitoring ──
   useEffect(() => {
+    if (!exam) return;
+    let disposeModel: (() => void) | undefined;
     let isActive = true;
     let detectionTimer: ReturnType<typeof setInterval> | null = null;
     let audioTimer: ReturnType<typeof setInterval> | null = null;
@@ -213,6 +217,8 @@ function ActiveExamContent({
 
         await tf.ready();
         const model = await blazeface.load();
+        if (!isActive) { model.dispose(); return; }
+        disposeModel = () => model.dispose();
 
         detectionTimer = setInterval(async () => {
           if (!isActive || !videoRef.current) return;
@@ -270,6 +276,7 @@ function ActiveExamContent({
 
     return () => {
       isActive = false;
+      disposeModel?.();
       if (detectionTimer) clearInterval(detectionTimer);
       if (audioTimer) clearInterval(audioTimer);
       audioCtx?.close().catch(() => {});
@@ -277,7 +284,7 @@ function ActiveExamContent({
         streamRef.current.getTracks().forEach(t => t.stop());
       }
     };
-  }, [updateFaceStatus, updateEyeStatus, updateAudioStatus, setAlert]);
+  }, [exam, updateFaceStatus, updateEyeStatus, updateAudioStatus, setAlert]);
 
   const q = exam?.questions?.[currentIndex];
 
@@ -303,6 +310,9 @@ function ActiveExamContent({
       setAlert('Submission could not be saved. Check your connection, then submit again.');
     }
   }
+
+  if (loadError) return <div role="alert" className="p-8">{loadError} <button onClick={() => window.location.reload()}>Retry</button></div>;
+  if (isLoading) return <div role="status" className="p-8">Loading your saved attempt…</div>;
 
   return (
     <div className="min-h-screen flex flex-col bg-surface-2 dark:bg-surface-dark-2 font-sans select-none">

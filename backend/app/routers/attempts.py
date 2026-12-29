@@ -1,9 +1,9 @@
 """ExamAI — Attempts router (replaces routes/attempts.js)"""
 from fastapi import APIRouter, Depends, Request
 
-from app.middleware.auth import get_current_user, require_roles
-from app.schemas.attempt import StartAttemptRequest, SaveAnswerRequest
 from app.controllers import attempts as ctrl
+from app.middleware.auth import get_current_user, require_roles
+from app.schemas.attempt import SaveAnswerRequest, StartAttemptRequest
 
 router = APIRouter(prefix="/attempts", tags=["attempts"])
 _auth = Depends(get_current_user)

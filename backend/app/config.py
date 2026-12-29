@@ -4,12 +4,10 @@ Reads all configuration from the project-root .env file.
 """
 from __future__ import annotations
 
-import os
 from functools import lru_cache
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
 
 # Locate .env two levels up from backend/ (project root)
 _ROOT = Path(__file__).resolve().parents[2]
@@ -30,7 +28,7 @@ class Settings(BaseSettings):
     client_url: str = "http://localhost:3000"
 
     # ── Database ──────────────────────────────────────────
-    mongodb_uri: str = "mongodb://127.0.0.1:27017/examai"
+    database_url: str = "postgresql:///examai"
 
     # ── JWT ───────────────────────────────────────────────
     jwt_secret: str = "examai_dev_secret"

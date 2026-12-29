@@ -1,13 +1,14 @@
-"""ExamAI — Exam Beanie document (mirrors Mongoose Exam.js)."""
+"""ExamAI Exam model."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any, List, Optional
+from uuid import uuid4
 
-from beanie import Document
-from bson import ObjectId
 from pydantic import BaseModel, ConfigDict, Field
+
+from app.models.record import Record
 
 
 class ExamStatus(str, Enum):
@@ -25,7 +26,7 @@ class Difficulty(str, Enum):
 
 
 class ExamOption(BaseModel):
-    id: Optional[str] = Field(default_factory=lambda: str(ObjectId()))
+    id: Optional[str] = Field(default_factory=lambda: uuid4().hex)
     text: str
     is_correct: bool = False
 
@@ -33,7 +34,7 @@ class ExamOption(BaseModel):
 
 
 class ExamQuestion(BaseModel):
-    id: Optional[str] = Field(default_factory=lambda: str(ObjectId()))
+    id: Optional[str] = Field(default_factory=lambda: uuid4().hex)
     text: str
     options: List[ExamOption] = Field(..., min_length=4, max_length=4)
     marks: int = Field(default=4, ge=1)
@@ -66,7 +67,7 @@ def _serialize_question(q: ExamQuestion, include_answers: bool = True) -> dict:
         "options": opts,
         "marks": q.marks,
         "difficulty": q.difficulty.value if isinstance(q.difficulty, Enum) else q.difficulty,
-        "explanation": q.explanation,
+        **({"explanation": q.explanation} if include_answers else {}),
     }
 
 
@@ -82,7 +83,7 @@ def _serialize_proctor_settings(ps: ProctorSettings) -> dict:
     }
 
 
-class Exam(Document):
+class Exam(Record):
     title: str = Field(..., min_length=3, max_length=200)
     subject: str
     grade: str
@@ -97,22 +98,26 @@ class Exam(Document):
     allowed_students: List[Any] = []
     proctor_settings: ProctorSettings = Field(default_factory=ProctorSettings)
     created_by: Any
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
-    class Settings:
-        name = "exams"
+    table = "exams"
 
     def recalculate_total_marks(self) -> None:
         self.total_marks = sum(q.marks for q in self.questions)
 
     def refresh_status(self) -> None:
         """Auto-update status based on current time."""
-        now = datetime.utcnow()
+        now = datetime.now(UTC)
         if self.status == ExamStatus.scheduled and now >= self.scheduled_at:
             self.status = ExamStatus.live
         if self.status == ExamStatus.live and self.ends_at and now >= self.ends_at:
             self.status = ExamStatus.ended
+
+    def student_summary(self) -> dict:
+        data = self.to_student_view()
+        data.pop("questions")
+        return data
 
     def to_student_view(self) -> dict:
         """Strip correct-answer flags for students and serialize to camelCase."""

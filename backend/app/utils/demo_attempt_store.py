@@ -12,7 +12,6 @@ from typing import Any, Dict, List, Optional
 
 from app.utils.demo_exam_store import get_demo_exam_by_id
 
-
 _lock = threading.Lock()
 
 _DEMO_ATTEMPTS: List[Dict[str, Any]] = []

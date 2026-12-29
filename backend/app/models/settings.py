@@ -1,10 +1,11 @@
-"""ExamAI — PlatformSettings Beanie document."""
+"""ExamAI PlatformSettings model."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 
-from beanie import Document
 from pydantic import BaseModel, Field
+
+from app.models.record import Record
 
 
 class ProctorDefaults(BaseModel):
@@ -24,17 +25,16 @@ class NotificationSettings(BaseModel):
     dashboard_push: bool = True
 
 
-class PlatformSettings(Document):
+class PlatformSettings(Record):
     key: str = "global"
     proctor: ProctorDefaults = Field(default_factory=ProctorDefaults)
     notifications: NotificationSettings = Field(default_factory=NotificationSettings)
     institution_name: str = ""
     default_passing_marks: int = 40
     max_exam_duration: int = 180
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
-    class Settings:
-        name = "platform_settings"
+    table = "platform_settings"
 
     def to_dict(self) -> dict:
         return {

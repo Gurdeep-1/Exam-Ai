@@ -6,11 +6,11 @@ let socket: Socket | null = null;
 
 export const socketService = {
   connect(): Socket {
-    if (socket?.connected) return socket;
+    if (socket) return socket;
 
-    const stored = tokenStorage.get();
-    socket = io('/', {
-      auth:          { token: stored?.token },
+
+    socket = io(import.meta.env.VITE_BACKEND_URL || window.location.origin, {
+      auth:          cb => cb({ token: tokenStorage.get()?.token }),
       transports:    ['websocket', 'polling'],
       reconnection:  true,
       reconnectionAttempts: 5,
@@ -19,7 +19,9 @@ export const socketService = {
 
     const debug = (import.meta as { env?: { DEV?: boolean } }).env?.DEV ?? false;
     socket.on('connect',       () => debug && console.info('[Socket] Connected'));
-    socket.on('disconnect',    (r) => debug && console.info('[Socket] Disconnected:', r));
+    socket.on('disconnect', reason => {
+      if (reason === 'io server disconnect' && tokenStorage.get()) socket?.connect();
+    });
     socket.on('connect_error', (e) => console.error('[Socket] Error:', e.message));
 
     return socket;

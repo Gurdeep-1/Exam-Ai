@@ -3,8 +3,9 @@ import { tokenStorage } from '../utils/tokenStorage';
 import type { ApiResponse, ApiError } from '../types';
 
 // ── Instance ───────────────────────────────────────────────
+const apiBaseUrl = (import.meta.env.VITE_BACKEND_URL || '').replace(/\/$/, '') + '/api';
 const api: AxiosInstance = axios.create({
-  baseURL:        '/api',
+  baseURL:        apiBaseUrl,
   timeout:        15000,
   withCredentials: true,
   headers: {
@@ -29,8 +30,18 @@ api.interceptors.request.use(
 );
 
 // ── Response interceptor — handle 401, refresh, errors ────
-let isRefreshing  = false;
-let refreshQueue: Array<(token: string) => void> = [];
+let refreshInFlight: Promise<string> | null = null;
+
+async function refreshAccessToken(): Promise<string> {
+  const stored = tokenStorage.get();
+  if (!stored?.refreshToken) throw new Error('Session expired');
+  const { data } = await axios.post<ApiResponse<{ token: string; refreshToken: string }>>(
+    apiBaseUrl + '/auth/refresh', { refreshToken: stored.refreshToken }, { timeout: 15000 }
+  );
+  if (tokenStorage.get()?.refreshToken !== stored.refreshToken) throw new Error('Session changed');
+  tokenStorage.set({ ...stored, ...data.data });
+  return data.data.token;
+}
 
 api.interceptors.response.use(
   (response) => response,
@@ -45,41 +56,16 @@ api.interceptors.response.use(
     ) {
       original._retry = true;
 
-      if (isRefreshing) {
-        // Queue requests while refreshing
-        return new Promise((resolve) => {
-          refreshQueue.push((token) => {
-            original.headers!['Authorization'] = `Bearer ${token}`;
-            resolve(api(original));
-          });
-        });
-      }
-
-      isRefreshing = true;
       try {
-        const stored = tokenStorage.get();
-        if (!stored?.refreshToken) throw new Error('No refresh token');
-
-        const { data } = await axios.post<ApiResponse<{ token: string; refreshToken: string }>>(
-          '/api/auth/refresh',
-          { refreshToken: stored.refreshToken }
-        );
-
-        const newToken = data.data.token;
-        tokenStorage.updateToken(newToken);
-
-        // Flush queue
-        refreshQueue.forEach(cb => cb(newToken));
-        refreshQueue = [];
-
-        original.headers!['Authorization'] = `Bearer ${newToken}`;
+        refreshInFlight ??= refreshAccessToken().finally(() => { refreshInFlight = null; });
+        original.headers!['Authorization'] = `Bearer ${await refreshInFlight}`;
         return api(original);
-      } catch {
-        tokenStorage.clear();
-        window.location.href = '/login';
-        return Promise.reject(error);
-      } finally {
-        isRefreshing = false;
+      } catch (refreshError) {
+        if (axios.isAxiosError(refreshError) && refreshError.response?.status === 401) {
+          tokenStorage.clear();
+          window.location.href = '/login';
+        }
+        return Promise.reject(refreshError);
       }
     }
 

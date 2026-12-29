@@ -4,20 +4,31 @@ Replaces server/sockets/index.js + server/utils/io.js.
 """
 from __future__ import annotations
 
+import asyncio
+import time
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Dict, Optional, Set
 
 import socketio  # type: ignore[import-untyped]
 from jose import JWTError, jwt
 
 from app.config import get_settings
-from app.database import is_mongo_ready
+from app.database import transactional
 from app.logger import logger
+from app.models.attempt import (
+    Attempt,
+    AttemptStatus,
+    FlagSeverity,
+    FlagType,
+    ProctorFlag,
+)
+from app.models.exam import Exam
+from app.models.user import User
 
 sio = socketio.AsyncServer(
     async_mode="asgi",
-    cors_allowed_origins=[],  # CORS handled at ASGI level
+    cors_allowed_origins=[get_settings().client_url],
     ping_timeout=60,
     ping_interval=25,
     logger=False,
@@ -27,6 +38,28 @@ sio = socketio.AsyncServer(
 # State maps scoped per exam
 _exam_rooms: Dict[str, Set[str]] = {}               # examId -> set of socket IDs
 _exam_student_statuses: Dict[str, Dict[str, Any]] = {}  # examId -> {studentId: status_entry}
+
+
+_watchers: dict[str, asyncio.Task] = {}
+
+
+async def socket_authorized(payload: dict) -> bool:
+    if payload.get("exp", 0) <= time.time():
+        return False
+    user = await User.get(payload.get("id"))
+    return bool(user and user.is_active and user.role.value == payload.get("role")
+                and user.session_version == payload.get("version"))
+
+
+async def watch_session(sid: str, payload: dict):
+    try:
+        while True:
+            await asyncio.sleep(max(0, min(30, payload["exp"] - time.time())))
+            if not await socket_authorized(payload):
+                break
+    except Exception:
+        logger.exception("Could not revalidate socket session")
+    await sio.disconnect(sid)
 
 
 def get_io() -> socketio.AsyncServer:
@@ -52,13 +85,12 @@ async def connect(sid: str, environ: dict, auth: Optional[dict] = None) -> bool:
 
     try:
         payload = jwt.decode(token, settings.jwt_secret, algorithms=["HS256"])
-        if payload.get("type") == "refresh" or not is_mongo_ready():
+        if payload.get("type") == "refresh":
             return False
-        from app.controllers.auth import _find_mongo_user_by_id
-        db_user = await _find_mongo_user_by_id(str(payload.get("id", "")))
-        if not db_user or not db_user.is_active or db_user.role.value != payload.get("role"):
+        if not await socket_authorized(payload):
             return False
         await sio.save_session(sid, {"user": payload})
+        _watchers[sid] = asyncio.create_task(watch_session(sid, payload))
         logger.info("Socket connected", name=payload.get("name"), role=payload.get("role"), sid=sid)
         return True
     except JWTError as exc:
@@ -68,6 +100,9 @@ async def connect(sid: str, environ: dict, auth: Optional[dict] = None) -> bool:
 
 @sio.event
 async def disconnect(sid: str) -> None:
+    watcher = _watchers.pop(sid, None)
+    if watcher and watcher is not asyncio.current_task():
+        watcher.cancel()
     session = await sio.get_session(sid)
     user = session.get("user", {}) if session else {}
     user_id = str(user.get("id", ""))
@@ -84,7 +119,7 @@ async def disconnect(sid: str) -> None:
                     _exam_student_statuses[exam_id].pop(user_id, None)
                 await sio.emit(
                     "proctor:student_leave",
-                    {"studentId": user_id, "name": name, "timestamp": datetime.utcnow().isoformat()},
+                    {"studentId": user_id, "name": name, "timestamp": datetime.now(UTC).isoformat()},
                     room=f"admin:{exam_id}",
                 )
 
@@ -103,12 +138,7 @@ async def on_exam_join(sid: str, data: dict) -> None:
     exam_id = str(data.get("examId") or data.get("exam_id", ""))
     attempt_id = str(data.get("attemptId") or data.get("attempt_id", ""))
 
-    from beanie import PydanticObjectId
-    from app.models.attempt import Attempt, AttemptStatus
-    try:
-        attempt = await Attempt.get(PydanticObjectId(attempt_id))
-    except Exception:
-        attempt = None
+    attempt = await Attempt.get(attempt_id)
     if not attempt or attempt.status != AttemptStatus.in_progress or str(attempt.student_id) != user_id or str(attempt.exam_id) != exam_id:
         return
 
@@ -125,7 +155,7 @@ async def on_exam_join(sid: str, data: dict) -> None:
         "integrityScore": 100,
         "name": name,
         "attemptId": attempt_id,
-        "lastSeen": datetime.utcnow().isoformat(),
+        "lastSeen": datetime.now(UTC).isoformat(),
     }
 
     logger.info("Student joined exam", name=name, exam_id=exam_id)
@@ -137,7 +167,7 @@ async def on_exam_join(sid: str, data: dict) -> None:
             "name": name,
             "examId": exam_id,
             "attemptId": attempt_id,
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
         },
         room=f"admin:{exam_id}",
         skip_sid=sid,
@@ -154,7 +184,7 @@ async def on_proctor_heartbeat(sid: str, data: dict) -> None:
         return
 
     status = data.get("status", {})
-    now_iso = datetime.utcnow().isoformat()
+    now_iso = datetime.now(UTC).isoformat()
 
     rooms = sio.rooms(sid)
     for room in rooms:
@@ -178,84 +208,47 @@ async def on_proctor_heartbeat(sid: str, data: dict) -> None:
             )
 
 
+@transactional
 async def _persist_flag(exam_id: str, attempt_id: str, student_id: str, raw_flag: dict) -> dict:
-    """Persist flag to Attempt (MongoDB or demo store) and return normalized flag dict."""
+    """Record a flag while holding the attempt row lock."""
     flag_type = raw_flag.get("type", "tab_switch")
     severity = raw_flag.get("severity", "medium")
     description = raw_flag.get("description", "")
-    flag_id = raw_flag.get("id") or uuid.uuid4().hex
-    ts_iso = datetime.utcnow().isoformat()
+    flag_id = uuid.uuid4().hex
+    ts_iso = datetime.now(UTC).isoformat()
 
-    if not is_mongo_ready():
-        from app.utils.demo_attempt_store import add_demo_flag, disqualify_demo_attempt, get_demo_attempt_by_id
-        from app.utils.demo_exam_store import get_demo_exam_by_id
 
-        saved = add_demo_flag(
-            attempt_id,
-            {"id": flag_id, "type": flag_type, "severity": severity, "description": description, "timestamp": ts_iso},
-        )
-        exam = get_demo_exam_by_id(exam_id)
-        attempt = get_demo_attempt_by_id(attempt_id)
-        limit = (exam or {}).get("proctorSettings", {}).get("autoDisqualifyOnFlags", 0)
-        if limit and attempt and len(attempt.get("flags", [])) >= limit and attempt.get("status") == "in_progress":
-            disqualify_demo_attempt(exam_id, student_id)
-            await sio.emit(
-                "exam:terminated",
-                {"reason": f"Auto-disqualified after {limit} proctoring violations.", "timestamp": ts_iso},
-                room=f"student:{student_id}",
-            )
-        return saved or {
-            "id": flag_id,
-            "attemptId": attempt_id,
-            "studentId": student_id,
-            "examId": exam_id,
-            "type": flag_type,
-            "severity": severity,
-            "description": description,
-            "timestamp": ts_iso,
-            "resolved": False,
-        }
+    attempt_db = await Attempt.get(attempt_id, lock=True)
 
-    from beanie import PydanticObjectId
-    from app.models.attempt import Attempt, AttemptStatus, FlagSeverity, FlagType, ProctorFlag
-    from app.models.exam import Exam
-
+    if not attempt_db or attempt_db.status != AttemptStatus.in_progress:
+        return {}
     try:
-        attempt_db = await Attempt.get(PydanticObjectId(attempt_id))
-    except Exception:
-        attempt_db = None
+        ft = FlagType(flag_type)
+    except ValueError:
+        ft = FlagType.tab_switch
+    try:
+        sev = FlagSeverity(severity)
+    except ValueError:
+        sev = FlagSeverity.medium
 
-    if attempt_db and attempt_db.status == AttemptStatus.in_progress:
-        try:
-            ft = FlagType(flag_type)
-        except ValueError:
-            ft = FlagType.tab_switch
-        try:
-            sev = FlagSeverity(severity)
-        except ValueError:
-            sev = FlagSeverity.medium
+    pf = ProctorFlag(id=flag_id, type=ft, severity=sev, description=description)
+    attempt_db.flags.append(pf)
+    attempt_db.updated_at = datetime.now(UTC)
 
-        pf = ProctorFlag(id=flag_id, type=ft, severity=sev, description=description)
-        attempt_db.flags.append(pf)
-        attempt_db.updated_at = datetime.utcnow()
+    exam_db = await Exam.get(exam_id)
 
-        try:
-            exam_db = await Exam.get(PydanticObjectId(exam_id))
-        except Exception:
-            exam_db = None
-
-        limit = exam_db.proctor_settings.auto_disqualify_on_flags if exam_db else 0
-        if limit and len(attempt_db.flags) >= limit:
-            if exam_db:
-                attempt_db.compute_grade(exam_db, auto_submitted=True)
-            attempt_db.status = AttemptStatus.disqualified
-            attempt_db.submitted_at = datetime.utcnow()
-            await sio.emit(
-                "exam:terminated",
-                {"reason": f"Auto-disqualified after {limit} proctoring violations.", "timestamp": ts_iso},
-                room=f"student:{student_id}",
-            )
-        await attempt_db.save()
+    limit = exam_db.proctor_settings.auto_disqualify_on_flags if exam_db else 0
+    if limit and len(attempt_db.flags) >= limit:
+        if exam_db:
+            attempt_db.compute_grade(exam_db, auto_submitted=True)
+        attempt_db.status = AttemptStatus.disqualified
+        attempt_db.submitted_at = datetime.now(UTC)
+        await sio.emit(
+            "exam:terminated",
+            {"reason": f"Auto-disqualified after {limit} proctoring violations.", "timestamp": ts_iso},
+            room=f"student:{student_id}",
+        )
+    await attempt_db.save()
 
     return {
         "id": flag_id,
@@ -283,16 +276,13 @@ async def on_proctor_flag(sid: str, data: dict) -> None:
     attempt_id = str(data.get("attemptId") or data.get("attempt_id", ""))
     raw_flag = data.get("flag", {})
 
-    from beanie import PydanticObjectId
-    from app.models.attempt import Attempt, AttemptStatus
-    try:
-        attempt = await Attempt.get(PydanticObjectId(attempt_id))
-    except Exception:
-        attempt = None
+    attempt = await Attempt.get(attempt_id)
     if not attempt or attempt.status != AttemptStatus.in_progress or str(attempt.student_id) != user_id or str(attempt.exam_id) != exam_id:
         return
 
     saved_flag = await _persist_flag(exam_id, attempt_id, user_id, raw_flag)
+    if not saved_flag:
+        return
     logger.warning("Proctor flag raised", name=name, flag_type=saved_flag.get("type"), severity=saved_flag.get("severity"))
 
     await sio.emit(
@@ -349,7 +339,7 @@ async def on_admin_warn_student(sid: str, data: dict) -> None:
         {
             "message": message,
             "severity": "high",
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
         },
         room=f"student:{student_id}",
     )

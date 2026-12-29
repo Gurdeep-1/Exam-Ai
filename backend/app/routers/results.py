@@ -1,8 +1,8 @@
 """ExamAI — Results router (replaces routes/results.js)"""
 from fastapi import APIRouter, Depends
 
-from app.middleware.auth import get_current_user, require_roles
 from app.controllers import results as ctrl
+from app.middleware.auth import get_current_user, require_roles
 
 router = APIRouter(prefix="/results", tags=["results"])
 _auth = Depends(get_current_user)

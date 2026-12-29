@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useReducer, useEffect, useCallback } from 'react';
 import type { User, AuthState, LoginCredentials, AuthResponse, UserRole } from '../types';
 import { authService } from '../services/authService';
+import { socketService } from '../services/socketService';
 import { tokenStorage } from '../utils/tokenStorage';
 
 // ── State ──────────────────────────────────────────────────
@@ -31,6 +32,7 @@ function authReducer(state: typeof initialState, action: AuthAction): typeof ini
         user:             action.payload.user,
         token:            action.payload.token,
         isAuthenticated:  true,
+        isLoading:        false,
         isAuthenticating: false,
         error:            null,
       };
@@ -154,6 +156,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(() => {
     authService.logout().catch(() => {});
+    socketService.disconnect();
     tokenStorage.clear();
     dispatch({ type: 'LOGOUT' });
   }, []);
@@ -162,8 +165,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const stored = tokenStorage.get();
       if (!stored?.refreshToken) { logout(); return; }
-      const { token } = await authService.refresh(stored.refreshToken);
-      tokenStorage.updateToken(token);
+      const renewed = await authService.refresh(stored.refreshToken);
+      if (tokenStorage.get()?.refreshToken !== stored.refreshToken) return;
+      const { token } = renewed;
+      tokenStorage.set({ ...stored, ...renewed });
       dispatch({ type: 'REFRESH_TOKEN', payload: token });
     } catch {
       logout();

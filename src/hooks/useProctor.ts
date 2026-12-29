@@ -27,8 +27,10 @@ export function useProctor(examId: string): UseProctorReturn {
 
   useEffect(() => {
     if (!examId) return;
-    socketService.connect();
-    socketService.joinProctorRoom(examId);
+    const socket = socketService.connect();
+    const joinRoom = () => socketService.joinProctorRoom(examId);
+    socket.on('connect', joinRoom);
+    if (socket.connected) joinRoom();
 
     // Snapshot of all current students
     socketService.onSnapshot((snapshot) => {
@@ -116,6 +118,8 @@ export function useProctor(examId: string): UseProctorReturn {
     });
 
     return () => {
+      socket.off('connect', joinRoom);
+      socketService.disconnect();
       socketService.off('proctor:snapshot');
       socketService.off('proctor:student_join');
       socketService.off('proctor:student_leave');

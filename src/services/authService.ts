@@ -1,4 +1,5 @@
 import api from './api';
+import { tokenStorage } from '../utils/tokenStorage';
 import type { LoginCredentials, AuthResponse } from '../types';
 
 export const authService = {
@@ -21,7 +22,8 @@ export const authService = {
   },
 
   async logout(): Promise<void> {
-    await api.post('/auth/logout');
+    const token = tokenStorage.get()?.token;
+    if (token) await api.post('/auth/logout', {}, { headers: { Authorization: `Bearer ${token}` } });
   },
 
   async getMe() {

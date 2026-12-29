@@ -21,24 +21,21 @@ interface ExamDraft {
 }
 
 const emptyDraft: ExamDraft = {
-  title: 'Physics Midterm 2026',
-  subject: 'Physics',
-  grade: 'Grade 12 A',
+  title: '',
+  subject: '',
+  grade: '',
   duration: 60,
-  scheduledAt: '2026-06-06T14:00',
+  scheduledAt: '',
   passingMarks: 40,
-  totalMarks: 8,
+  totalMarks: 0,
 };
 
-const starterQuestions: QuestionDraft[] = [
-  { id: '1', text: "What is Newton's Second Law?", options: ['F=ma', 'E=mc²', 'v=u+at', 'P=mv'], correct: 0, marks: 4 },
-  { id: '2', text: 'Which is a vector quantity?', options: ['Temperature', 'Velocity', 'Mass', 'Time'], correct: 1, marks: 4 },
-];
+const starterQuestions: QuestionDraft[] = [];
 
 function toLocalDatetimeInput(val?: Date | string): string {
-  if (!val) return '2026-06-06T14:00';
+  if (!val) return '';
   const d = new Date(val);
-  if (Number.isNaN(d.getTime())) return '2026-06-06T14:00';
+  if (Number.isNaN(d.getTime())) return '';
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
@@ -158,7 +155,7 @@ export function ExamsPage() {
 
   const resetEditor = () => {
     setEditingId(null);
-    setDraft({ ...emptyDraft, passingMarks: defaultPassing });
+    setDraft({ ...emptyDraft, scheduledAt: toLocalDatetimeInput(new Date()), passingMarks: defaultPassing });
     setQuestions(starterQuestions);
   };
 

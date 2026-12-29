@@ -1,0 +1,37 @@
+services:
+  db:
+    image: public.ecr.aws/docker/library/postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: examai
+      POSTGRES_DB: examai
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U examai -d examai"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:5001/api/health', timeout=3).close()"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://examai:${POSTGRES_PASSWORD}@db:5432/examai
+      NODE_ENV: production
+      CLIENT_URL: http://localhost:8080
+      PORT: 5001
+    ports:
+      - "127.0.0.1:8080:5001"
+volumes:
+  postgres_data:

@@ -3,10 +3,10 @@ from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, Query
 
+from app.controllers import exams as ctrl
 from app.middleware.auth import get_current_user, require_roles
 from app.schemas import CamelModel
-from app.schemas.exam import CreateExamRequest, UpdateExamRequest, QuestionIn
-from app.controllers import exams as ctrl
+from app.schemas.exam import CreateExamRequest, QuestionIn, UpdateExamRequest
 
 router = APIRouter(prefix="/exams", tags=["exams"])
 _auth = Depends(get_current_user)
@@ -21,7 +21,7 @@ class UpdateStatusBody(CamelModel):
 async def get_exams(
     status: Optional[str] = Query(None),
     page: int = Query(1, ge=1),
-    limit: int = Query(20, ge=1),
+    limit: int = Query(20, ge=1, le=100),
     user: dict = _auth,
 ):
     return await ctrl.get_exams(user, status, page, limit)

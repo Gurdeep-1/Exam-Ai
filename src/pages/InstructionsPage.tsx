@@ -61,6 +61,7 @@ export function InstructionsPage() {
   useEffect(() => {
     let stream: MediaStream | null = null;
     let isActive = true;
+    let disposeModel: (() => void) | undefined;
     let timerId: ReturnType<typeof setTimeout> | null = null;
 
     async function initCheck() {
@@ -90,6 +91,8 @@ export function InstructionsPage() {
 
         await tf.ready();
         const model = await blazeface.load();
+        if (!isActive) { model.dispose(); return; }
+        disposeModel = () => model.dispose();
 
         const checkFace = async () => {
           if (!isActive || !videoRef.current) return;
@@ -113,6 +116,7 @@ export function InstructionsPage() {
 
     return () => {
       isActive = false;
+      disposeModel?.();
       if (timerId) clearTimeout(timerId);
       stream?.getTracks().forEach(t => t.stop());
     };
@@ -236,7 +240,7 @@ export function InstructionsPage() {
           <Button
             disabled={!agreed || !allOk || !exam || starting}
             onClick={async () => {
-              if (!agreed || !allOk || !exam) return;
+              if (!agreed || !allOk || !exam || !examId) return;
               setStarting(true);
               try {
                 const attempt = await attemptService.startAttempt(examId);

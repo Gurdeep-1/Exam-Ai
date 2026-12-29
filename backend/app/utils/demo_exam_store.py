@@ -10,7 +10,6 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-
 _lock = threading.Lock()
 
 _DEFAULT_PROCTOR_SETTINGS: Dict[str, Any] = {

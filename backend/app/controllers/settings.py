@@ -1,35 +1,26 @@
-"""ExamAI — Platform settings controller (MongoDB + in-memory demo fallback)."""
+"""ExamAI — Platform settings controller."""
+
 from __future__ import annotations
 
-from fastapi import HTTPException
+from datetime import UTC, datetime
 
-from app.database import is_mongo_ready
+from app.database import transactional
+from app.models.settings import NotificationSettings, PlatformSettings, ProctorDefaults
 from app.schemas.settings import PlatformSettingsPayload
 
+
 async def get_settings_data() -> dict:
-    if not is_mongo_ready():
-        raise HTTPException(status_code=503, detail="Database unavailable")
-
-    from app.models.settings import PlatformSettings
-
-    doc = await PlatformSettings.find_one({"key": "global"})
+    doc = await PlatformSettings.first("key = %s", ("global",))
     if not doc:
-        doc = PlatformSettings(key="global")
-        await doc.insert()
+        raise RuntimeError("Global settings missing")
     return {"success": True, "data": doc.to_dict()}
 
 
+@transactional
 async def update_settings_data(body: PlatformSettingsPayload) -> dict:
-    payload = body.model_dump(by_alias=True, exclude_none=True)
-
-    if not is_mongo_ready():
-        raise HTTPException(status_code=503, detail="Database unavailable")
-
-    from app.models.settings import NotificationSettings, PlatformSettings, ProctorDefaults
-
-    doc = await PlatformSettings.find_one({"key": "global"})
+    doc = await PlatformSettings.first("key = %s", ("global",), lock=True)
     if not doc:
-        doc = PlatformSettings(key="global")
+        raise RuntimeError("Global settings missing")
 
     if body.proctor:
         doc.proctor = ProctorDefaults(**body.proctor.model_dump())
@@ -41,6 +32,6 @@ async def update_settings_data(body: PlatformSettingsPayload) -> dict:
         doc.default_passing_marks = body.default_passing_marks
     if body.max_exam_duration is not None:
         doc.max_exam_duration = body.max_exam_duration
-    doc.updated_at = datetime.utcnow()
+    doc.updated_at = datetime.now(UTC)
     await doc.save()
     return {"success": True, "data": doc.to_dict()}

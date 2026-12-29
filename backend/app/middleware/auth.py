@@ -7,8 +7,8 @@ from __future__ import annotations
 from typing import Optional
 
 from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from jose import jwt, JWTError
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from jose import JWTError, jwt
 
 from app.config import get_settings
 
@@ -38,12 +38,9 @@ async def get_current_user(
             headers={"X-Error-Code": "NO_TOKEN"},
         )
     user = _decode_token(credentials.credentials)
-    from app.database import is_mongo_ready
-    if not is_mongo_ready():
-        raise HTTPException(status_code=503, detail="Database unavailable", headers={"X-Error-Code": "DATABASE_UNAVAILABLE"})
-    from app.controllers.auth import _find_mongo_user_by_id
-    db_user = await _find_mongo_user_by_id(str(user.get("id", "")))
-    if not db_user or not db_user.is_active or db_user.role.value != user.get("role"):
+    from app.controllers.auth import _find_user_by_id
+    db_user = await _find_user_by_id(str(user.get("id", "")))
+    if not db_user or not db_user.is_active or db_user.session_version != user.get("version") or db_user.role.value != user.get("role"):
         raise HTTPException(status_code=401, detail="Account unavailable", headers={"X-Error-Code": "ACCOUNT_INACTIVE"})
     return user
 
