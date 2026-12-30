@@ -52,6 +52,8 @@ async def update_settings_data(body: PlatformSettingsPayload) -> dict:
         doc.notifications = doc.notifications.model_copy(update=body.notifications.model_dump(exclude_unset=True))
     if body.institution_name is not None:
         doc.institution_name = body.institution_name
+    if body.institution_logo is not None:
+        doc.institution_logo = body.institution_logo
     if body.default_passing_marks is not None:
         doc.default_passing_marks = body.default_passing_marks
     if body.max_exam_duration is not None:
@@ -59,3 +61,12 @@ async def update_settings_data(body: PlatformSettingsPayload) -> dict:
     doc.updated_at = datetime.now(UTC)
     await doc.save()
     return {"success": True, "data": await describe(doc)}
+
+
+async def get_branding() -> dict:
+    doc = await PlatformSettings.first("key = %s", ("global",))
+    if not doc:
+        raise RuntimeError("Global settings missing")
+    return {"success": True, "data": {
+        "institutionName": doc.institution_name, "institutionLogo": doc.institution_logo,
+    }}

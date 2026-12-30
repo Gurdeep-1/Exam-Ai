@@ -1,11 +1,12 @@
 import React, { createContext, useContext, useReducer, useEffect, useCallback } from 'react';
 import type { User, AuthState, LoginCredentials, AuthResponse, UserRole } from '../types';
 import { authService } from '../services/authService';
-import { socketService } from '../services/socketService';
+import { disconnectSocket } from '../services/socketSession';
 import { tokenStorage } from '../utils/tokenStorage';
 
 // ── State ──────────────────────────────────────────────────
 type AuthAction =
+  | { type: 'RESTORE_FAILED' }
   | { type: 'LOGIN_START' }
   | { type: 'LOGIN_SUCCESS'; payload: AuthResponse }
   | { type: 'LOGIN_FAILURE'; payload: string }
@@ -13,7 +14,8 @@ type AuthAction =
   | { type: 'REFRESH_TOKEN'; payload: string }
   | { type: 'UPDATE_USER'; payload: Partial<User> };
 
-const initialState: AuthState & { error: string | null; isAuthenticating: boolean } = {
+const initialState: AuthState & { error: string | null; isAuthenticating: boolean; restoreFailed: boolean } = {
+  restoreFailed:    false,
   user:             null,
   token:            null,
   isAuthenticated:  false,
@@ -24,11 +26,14 @@ const initialState: AuthState & { error: string | null; isAuthenticating: boolea
 
 function authReducer(state: typeof initialState, action: AuthAction): typeof initialState {
   switch (action.type) {
+    case 'RESTORE_FAILED':
+      return { ...initialState, isLoading: false, restoreFailed: true };
     case 'LOGIN_START':
       return { ...state, isAuthenticating: true, error: null };
     case 'LOGIN_SUCCESS':
       return {
         ...state,
+        restoreFailed:    false,
         user:             action.payload.user,
         token:            action.payload.token,
         isAuthenticated:  true,
@@ -86,7 +91,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       } catch (err) {
         if (!active) return;
-        if ((err as { statusCode?: number }).statusCode === 401) tokenStorage.clear();
+        const status = (err as { statusCode?: number }).statusCode;
+        if (status === 401) tokenStorage.clear();
+        if (tokenStorage.hadSession() && (!status || status >= 500 || status === 429)) {
+          dispatch({ type: 'RESTORE_FAILED' });
+          return;
+        }
       }
       if (active) dispatch({ type: 'LOGOUT' });
     }
@@ -113,7 +123,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(() => {
     authService.logout().catch(() => {});
-    socketService.disconnect();
+    disconnectSocket();
     tokenStorage.clear();
     dispatch({ type: 'LOGOUT' });
   }, []);

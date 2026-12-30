@@ -32,3 +32,20 @@ it('skips same-origin setups and stops waiting when the service stays unavailabl
   await result;
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it('shows a single delayed wake notice and clears it on recovery', async () => {
+  vi.useFakeTimers();
+  const notice = vi.fn();
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce({ ok: false })
+    .mockResolvedValue({ ok: true, json: async () => ({ database: 'connected' }) }));
+  const ready = backendReady('https://api.example.org', notice);
+  const callers = Promise.all([ready(), ready()]);
+  await vi.advanceTimersByTimeAsync(1400);
+  expect(notice).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(200);
+  expect(notice.mock.calls).toEqual([[true]]);
+  await vi.advanceTimersByTimeAsync(500);
+  await callers;
+  expect(notice.mock.calls).toEqual([[true], [false]]);
+  expect(vi.getTimerCount()).toBe(0);
+});

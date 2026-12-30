@@ -11,7 +11,7 @@ from typing import Optional
 
 from fastapi import HTTPException
 
-from app.database import transactional
+from app.database import connection, transactional
 from app.models.attempt import Attempt
 from app.models.user import User
 
@@ -44,24 +44,29 @@ async def get_users(
         (*params, limit, (page - 1) * limit),
         suffix="ORDER BY created_at DESC, id LIMIT %s OFFSET %s",
     )
+    # Fetch only the counters needed for this page, including flags from
+    # unfinished attempts while keeping them out of the grade average.
+    async with connection() as conn:
+        rows = await conn.execute(
+            """
+            SELECT student_id, sum(jsonb_array_length(flags)) AS flags,
+                   count(*) FILTER (WHERE status IN ('submitted', 'auto_submitted')) AS completed,
+                   avg(coalesce(percentage, 0)) FILTER (
+                       WHERE status IN ('submitted', 'auto_submitted')
+                   ) AS average
+            FROM attempts WHERE student_id = ANY(%s) GROUP BY student_id
+            """,
+            ([u.id for u in users_db],),
+        )
+        stats = {row["student_id"]: row for row in await rows.fetchall()}
     out = []
     for u in users_db:
         su = u.to_safe_dict()
-        attempts = await Attempt.rows("student_id = %s", (u.id,))
-        completed = [
-            a
-            for a in attempts
-            if a.status.value in ("submitted", "auto_submitted")
-        ]
-        avg = (
-            round(sum(a.percentage or 0 for a in completed) / len(completed))
-            if completed
-            else 0
-        )
-        flags = sum(len(a.flags or []) for a in attempts)
+        summary = stats.get(u.id, {})
+        flags = summary.get("flags", 0)
         su["stats"] = {
-            "examsTaken": len(completed),
-            "avgPercentage": avg,
+            "examsTaken": summary.get("completed", 0),
+            "avgPercentage": round(summary.get("average") or 0),
             "integrityScore": max(0, 100 - flags * 10),
             "flagCount": flags,
         }

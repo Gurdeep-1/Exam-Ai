@@ -18,11 +18,19 @@ export interface PlatformSettingsData {
   };
   delivery?: { email: boolean; sms: boolean };
   institutionName: string;
+  institutionLogo?: string;
   defaultPassingMarks: number;
   maxExamDuration: number;
 }
 
+export type Branding = Pick<PlatformSettingsData, 'institutionName' | 'institutionLogo'>;
+
 export const settingsService = {
+  async getBranding(): Promise<Branding> {
+    const { data } = await api.get<{ data: Branding }>('/settings/branding');
+    return data.data;
+  },
+
   async getSettings(): Promise<PlatformSettingsData> {
     const { data } = await api.get<{ data: PlatformSettingsData }>('/settings');
     return data.data;

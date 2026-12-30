@@ -130,3 +130,21 @@ body:has(.admin-shell dialog[open]) { overflow: hidden; }
 @media print {
   [data-restrict-print="true"] { display: none !important; }
 }
+
+html.dark { color-scheme: dark; }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .page-enter { animation: none; }
+}
+
+@media screen and (max-width: 639px) {
+  .student-results, .student-results tbody { @apply block; }
+  .student-results thead { @apply sr-only; }
+  .student-results tr { @apply grid grid-cols-2 items-center gap-2 p-4; }
+  .student-results td { @apply p-0; }
+  .student-results td:first-child { @apply col-span-2; }
+  .student-results td:nth-child(2)::before { content: 'Score '; }
+  .student-results td:nth-child(3)::before { content: 'Grade '; }
+  .student-results td:last-child { @apply col-span-2 pt-1; }
+  .modal-actions { @apply flex-wrap; }
+}

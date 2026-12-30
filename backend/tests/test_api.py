@@ -338,6 +338,18 @@ class TestExamAIFastAPI(unittest.TestCase):
             settings_res.json()["data"]["institutionName"], "ExamAI Test Academy"
         )
 
+        branding = self.client.get("/api/settings/branding", headers=student_hdr)
+        self.assertEqual(branding.json()["data"], {
+            "institutionName": "ExamAI Test Academy", "institutionLogo": "",
+        })
+        invalid = self.client.put("/api/settings", headers=admin_hdr,
+                                  json={"institutionLogo": "https://example.org/logo.png"})
+        self.assertEqual(invalid.status_code, 422)
+        history = self.client.get("/api/attempts/me", headers=student_hdr).json()["data"]
+        entry = next(a for a in history if a["id"] == attempt["id"])
+        self.assertEqual(entry["examId"]["subject"], exam["subject"])
+        self.assertNotIn("questions", entry["examId"])
+
     def test_parallel_answers_flag_and_offline_expiry(self):
         from concurrent.futures import ThreadPoolExecutor
         from app.deadlines import process_deadlines

@@ -98,8 +98,9 @@ export function Dashboard() {
             </div>
             <div className="min-w-0 max-w-full [overflow-wrap:anywhere]">
               <p className="text-xs font-bold uppercase tracking-wide text-gray-400 mb-1">{s.label}</p>
-              <p className="font-sora text-2xl font-extrabold text-gray-900 dark:text-white">{s.value}</p>
-              <p className={`text-xs mt-0.5 ${s.up ? 'text-green-600' : 'text-amber-600'}`}>{s.delta}</p>
+              {loading ? <div role="status" aria-label="Loading statistic" className="my-2 h-6 w-14 rounded bg-slate-200 motion-safe:animate-pulse dark:bg-slate-700" />
+                : <p key={s.value} className="font-sora text-2xl font-extrabold text-gray-900 motion-safe:animate-fade-up dark:text-white">{s.value}</p>}
+              <p className={`text-xs mt-0.5 ${s.up ? 'text-green-600' : 'text-amber-600'}`}>{loading ? 'Loading…' : s.delta}</p>
             </div>
           </div>
         ))}

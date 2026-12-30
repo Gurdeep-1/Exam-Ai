@@ -1,3 +1,4 @@
+import { persistPending, readPending } from '../utils/pendingAnswers';
 import { watchExamFocus } from '../utils/examFocus';
 import { useNavigate } from 'react-router-dom';
 import { useState, useEffect, useCallback, useRef } from 'react';
@@ -16,6 +17,9 @@ interface UseExamReturn {
   isLoading:        boolean;
   error:            string | null;
   tabSwitches:      number;
+  connection: 'online' | 'offline' | 'connecting';
+  saveStatus: 'saved' | 'saving' | 'pending';
+  toggleReview: (questionId: string) => void;
   selectAnswer:     (questionId: string, optionId: string) => void;
   clearAnswer:      (questionId: string) => void;
   goToQuestion:     (index: number) => void;
@@ -24,14 +28,6 @@ interface UseExamReturn {
   updateFaceStatus: (status: ProctorStatus['faceDetected'], flagType?: FlagType, description?: string) => void;
   updateEyeStatus:  (status: ProctorStatus['eyeContact'], flagType?: FlagType, description?: string) => void;
   updateAudioStatus:(status: ProctorStatus['audioNormal'], flagType?: FlagType, description?: string) => void;
-}
-
-function persistPending(attemptId: string, answers: Map<string, string | null>) {
-  const key = `examai_pending_${attemptId}`;
-  try {
-    if (answers.size) sessionStorage.setItem(key, JSON.stringify(Object.fromEntries(answers)));
-    else sessionStorage.removeItem(key);
-  } catch { /* In-memory retries still work if tab storage is unavailable. */ }
 }
 
 export function useExam(examId: string, attemptId: string): UseExamReturn {
@@ -54,7 +50,9 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
   });
 
   const deadline = useRef(0);
-  const pendingAnswers = useRef(new Map<string, string | null>());
+  const pendingAnswers = useRef(new Map<string, Answer>());
+  const [saveStatus, setSaveStatus] = useState<UseExamReturn['saveStatus']>('saved');
+  const [connection, setConnection] = useState<UseExamReturn['connection']>('connecting');
   const timerRef       = useRef<ReturnType<typeof setInterval>>();
   const heartbeatRef   = useRef<ReturnType<typeof setInterval>>();
   const tabSwitchCount = useRef(0);
@@ -62,14 +60,20 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
   const submittingRef  = useRef(false);
   const answerSaveQueue = useRef(new Map<string, Promise<unknown>>());
 
-  const queueAnswerSave = useCallback((questionId: string, selectedOptionId: string | null) => {
-    pendingAnswers.current.set(questionId, selectedOptionId);
+  const queueAnswerSave = useCallback((answer: Answer) => {
+    const { questionId } = answer;
+    pendingAnswers.current.set(questionId, answer);
     persistPending(attemptId, pendingAnswers.current);
     const previous = answerSaveQueue.current.get(questionId) ?? Promise.resolve();
     const next = previous.catch(() => {}).then(() =>
-      attemptService.saveAnswer(attemptId, { questionId, selectedOptionId })
+      attemptService.saveAnswer(attemptId, { ...answer })
     );
     answerSaveQueue.current.set(questionId, next);
+    function updateStatus() {
+      const pending = pendingAnswers.current.size;
+      setSaveStatus(!pending ? 'saved' : pending > answerSaveQueue.current.size ? 'pending' : 'saving');
+    }
+    updateStatus();
     void next.then(() => {
       if (answerSaveQueue.current.get(questionId) === next) {
         pendingAnswers.current.delete(questionId);
@@ -81,11 +85,11 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
         navigate(`/result/${attemptId}`, { replace: true });
         return;
       }
-      window.dispatchEvent(new CustomEvent('proctor:alert', {
-        detail: 'An answer could not be saved. Keep this tab open and reconnect before the exam closes.',
-      }));
     }).finally(() => {
-      if (answerSaveQueue.current.get(questionId) === next) answerSaveQueue.current.delete(questionId);
+      if (answerSaveQueue.current.get(questionId) === next) {
+        answerSaveQueue.current.delete(questionId);
+        updateStatus();
+      }
     }).catch(() => {});
     return next;
   }, [attemptId, navigate]);
@@ -126,16 +130,9 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
             remaining = Math.max(0, attemptData.timeRemaining);
           }
 
-          const restored = new Map(attemptData.answers.filter(a => a.selectedOptionId).map(a => [a.questionId, a]));
-          try {
-            const pending = JSON.parse(sessionStorage.getItem(`examai_pending_${attemptId}`) || '{}');
-            for (const [questionId, selection] of Object.entries(pending)) {
-              if (selection !== null && typeof selection !== 'string') continue;
-              pendingAnswers.current.set(questionId, selection);
-              if (selection === null) restored.delete(questionId);
-              else restored.set(questionId, { questionId, selectedOptionId: selection, timeSpent: 0, markedForReview: false });
-            }
-          } catch { /* Use the server copy when local storage is unavailable. */ }
+          const restored = new Map(attemptData.answers.map(a => [a.questionId, a]));
+          pendingAnswers.current = readPending(attemptId, restored);
+          for (const [id, change] of pendingAnswers.current) restored.set(id, change);
           setAnswers(restored);
 
           if (Array.isArray(attemptData.flags) && attemptData.flags.length > 0) {
@@ -157,8 +154,8 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
           examData.endsAt ? new Date(examData.endsAt).getTime() : Infinity,
         );
         if (Date.now() < deadline.current) {
-          for (const [id, value] of pendingAnswers.current) {
-            void queueAnswerSave(id, value).catch(() => {});
+          for (const answer of pendingAnswers.current.values()) {
+            void queueAnswerSave(answer).catch(() => {});
           }
         }
         setTimeRemaining(Math.max(0, Math.ceil((deadline.current - Date.now()) / 1000)));
@@ -189,7 +186,7 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
     function retryUnsavedAnswers() {
       if (submittingRef.current || isSubmitted || Date.now() >= deadline.current) return;
       for (const [id, value] of pendingAnswers.current) {
-        if (!answerSaveQueue.current.has(id)) void queueAnswerSave(id, value).catch(() => {});
+        if (!answerSaveQueue.current.has(id)) void queueAnswerSave(value).catch(() => {});
       }
     }
     window.addEventListener('online', retryUnsavedAnswers);
@@ -212,7 +209,7 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
     try {
       await Promise.allSettled(answerSaveQueue.current.values());
       if (Date.now() < deadline.current) {
-        await Promise.all(Array.from(pendingAnswers.current, ([id, value]) => queueAnswerSave(id, value)));
+        await Promise.all(Array.from(pendingAnswers.current.values(), queueAnswerSave));
       }
       await attemptService.submitAttempt(attemptId);
       persistPending(attemptId, new Map());
@@ -241,6 +238,14 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
 
     const socket = socketService.connect();
     const joinRoom = () => socketService.joinExam(examId, attemptId, latestStatus.current);
+    function syncConnection() {
+      setConnection(!navigator.onLine ? 'offline' : socket.connected ? 'online' : 'connecting');
+    }
+    syncConnection();
+    window.addEventListener('offline', syncConnection);
+    window.addEventListener('online', syncConnection);
+    socket.on('connect', syncConnection);
+    socket.on('disconnect', syncConnection);
     socket.on('connect', joinRoom);
     if (socket.connected) joinRoom();
 
@@ -276,6 +281,10 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
     }, 5000);
 
     return () => {
+      window.removeEventListener('offline', syncConnection);
+      window.removeEventListener('online', syncConnection);
+      socket.off('connect', syncConnection);
+      socket.off('disconnect', syncConnection);
       socket.off('connect', joinRoom);
       socket.off('exam:completed');
       socketService.disconnect();
@@ -372,30 +381,25 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
   }, [exam, isSubmitted, raiseFlag]);
 
   // ── Actions ────────────────────────────────────────────
-  const selectAnswer = useCallback((questionId: string, optionId: string) => {
-    if (!questionId) return;
-    setAnswers(prev => {
-      const next = new Map(prev);
-      next.set(questionId, {
-        questionId,
-        selectedOptionId: optionId,
-        markedForReview:  false,
-        timeSpent:        0,
-      });
-      return next;
-    });
-    queueAnswerSave(questionId, optionId).catch(() => {});
-  }, [queueAnswerSave]);
+  function editAnswer(questionId: string, change: Partial<Pick<Answer, 'selectedOptionId' | 'markedForReview'>>) {
+    if (!questionId || isSubmitted) return;
+    const current = answers.get(questionId);
+    const answer = { questionId, selectedOptionId: null, markedForReview: false, timeSpent: 0, ...current, ...change };
+    setAnswers(prev => new Map(prev).set(questionId, answer));
+    void queueAnswerSave(answer).catch(() => {});
+  }
 
-  const clearAnswer = useCallback((questionId: string) => {
-    if (!questionId) return;
-    setAnswers(prev => {
-      const next = new Map(prev);
-      next.delete(questionId);
-      return next;
-    });
-    queueAnswerSave(questionId, null).catch(() => {});
-  }, [queueAnswerSave]);
+  function selectAnswer(questionId: string, optionId: string) {
+    editAnswer(questionId, { selectedOptionId: optionId });
+  }
+
+  function clearAnswer(questionId: string) {
+    editAnswer(questionId, { selectedOptionId: null });
+  }
+
+  function toggleReview(questionId: string) {
+    editAnswer(questionId, { markedForReview: !answers.get(questionId)?.markedForReview });
+  }
 
   const goToQuestion = useCallback((index: number) => {
     setCurrentIndex(index);
@@ -429,7 +433,7 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
   return {
     exam, answers, currentIndex, timeRemaining,
     proctorStatus, isSubmitted, isLoading, error,
-    tabSwitches, selectAnswer, clearAnswer,
+    tabSwitches, selectAnswer, clearAnswer, toggleReview, connection, saveStatus,
     goToQuestion, submitExam, raiseFlag,
     updateFaceStatus, updateEyeStatus, updateAudioStatus,
   };

@@ -1,9 +1,9 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 
 import { HomePage } from './pages/HomePage';
-import { LoadingScreen } from './components/shared/LoadingScreen';
+import { LoadingScreen, ServerNotice } from './components/shared/LoadingScreen';
 import { ToastProvider } from './components/shared/Toast';
 
 const LoginPage = lazy(() => import('./pages/LoginPage').then(m => ({ default: m.LoginPage })));
@@ -21,8 +21,26 @@ const PracticePage = lazy(() => import('./pages/student/PracticePage').then(m =>
 const StudentDashboard = lazy(() => import('./pages/student/StudentDashboard').then(m => ({ default: m.StudentDashboard })));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage').then(m => ({ default: m.NotFoundPage })));
 
+function RestoreSession() {
+  useEffect(() => {
+    function retry() { window.location.reload(); }
+    window.addEventListener('online', retry);
+    return () => window.removeEventListener('online', retry);
+  }, []);
+  return (
+    <main className="grid min-h-screen place-items-center p-5">
+      <div className="card max-w-sm space-y-4 p-6 text-center" role="alert">
+        <h1 className="text-xl">Could not restore your session</h1>
+        <p className="text-sm">Check your connection and keep this tab open. Exam timers continue while you reconnect.</p>
+        <button className="btn-primary btn-md" onClick={() => window.location.reload()}>Retry connection</button>
+      </div>
+    </main>
+  );
+}
+
 function ProtectedRoute({ children, roles }: { children: React.ReactNode; roles?: string[] }) {
-  const { isAuthenticated, isLoading, user } = useAuth();
+  const { isAuthenticated, isLoading, user, restoreFailed } = useAuth();
+  if (restoreFailed) return <RestoreSession />;
   if (isLoading) return <LoadingScreen />;
   if (!isAuthenticated) return <Navigate to="/login" replace />;
   if (roles && user && !roles.includes(user.role)) return <Navigate to="/unauthorized" replace />;
@@ -85,6 +103,7 @@ function AppRoutes() {
 export default function App() {
   return (
     <BrowserRouter>
+      <ServerNotice />
       <AuthProvider>
         <ToastProvider>
           <Suspense fallback={<LoadingScreen />}>

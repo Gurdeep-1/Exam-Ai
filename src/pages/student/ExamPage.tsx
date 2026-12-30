@@ -1,8 +1,10 @@
+import { ThemeToggle } from '../../components/shared/ThemeToggle';
 import { microphoneMeter, trackUsable } from '../../utils/mediaChecks';
 import { headDirection } from '../../utils/headDirection';
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
-import { Clock, ChevronLeft, ChevronRight, Send, X, AlertTriangle, ShieldAlert, Video } from 'lucide-react';
+import { LoadingScreen } from '../../components/shared/LoadingScreen';
+import { Bookmark, CheckCheck, CloudOff, Loader2, Wifi, WifiOff, Clock, ChevronLeft, ChevronRight, Send, X, AlertTriangle, ShieldAlert, Video } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { Button } from '../../components/shared/Button';
 import { Modal } from '../../components/shared/Modal';
@@ -91,11 +93,7 @@ export function ExamPage() {
   }
 
   if (!examId || !attemptId) {
-    return (
-      <div className="min-h-screen flex items-center justify-center font-sans text-gray-500">
-        Preparing secure exam environment…
-      </div>
-    );
+    return <LoadingScreen message="Preparing your exam…" />;
   }
 
   return (
@@ -152,7 +150,7 @@ function ActiveExamContent({
     currentIndex,
     timeRemaining,
     proctorStatus,
-    tabSwitches,
+    tabSwitches, connection, saveStatus, toggleReview,
     selectAnswer,
     clearAnswer,
     goToQuestion,
@@ -341,7 +339,12 @@ function ActiveExamContent({
   const isUrgent = timeRemaining < 300;
 
   const totalQuestions = exam?.questions?.length ?? 0;
-  const answered = answers.size;
+  const entries = Array.from(answers.values());
+  const answered = entries.filter(a => a.selectedOptionId).length;
+  const markedCount = entries.filter(a => a.markedForReview).length;
+  const marked = !!answers.get(idOf(q))?.markedForReview;
+  const pending = saveStatus === 'pending';
+  const offline = connection === 'offline';
   const unattempted = Math.max(0, totalQuestions - answered);
 
   function select(optId: string) { if (!q) return; selectAnswer(idOf(q), optId); }
@@ -360,22 +363,23 @@ function ActiveExamContent({
   }
 
   if (loadError) return <div role="alert" className="p-8">{loadError} <button onClick={() => window.location.reload()}>Retry</button></div>;
-  if (isLoading) return <div role="status" className="p-8">Loading your saved attempt…</div>;
+  if (isLoading) return <LoadingScreen message="Loading your saved attempt…" />;
 
   return (
     <div data-restrict-print={exam?.proctorSettings.screenshotBlock} className="min-h-screen flex flex-col bg-surface-2 dark:bg-surface-dark-2 font-sans select-none">
-      <header className="h-14 bg-white dark:bg-surface-dark border-b border-gray-200 dark:border-surface-dark-4 flex items-center justify-between px-5 sticky top-0 z-10 flex-shrink-0">
-        <div className="flex items-center gap-3">
-          <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-brand-600 to-indigo-500 flex items-center justify-center">
+      <header className="sticky top-0 z-10 shrink-0">
+      <div className="h-14 bg-white dark:bg-surface-dark border-b border-gray-200 dark:border-surface-dark-4 flex items-center justify-between gap-2 px-3 sm:px-5">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="hidden shrink-0 sm:flex w-7 h-7 rounded-lg bg-gradient-to-br from-brand-600 to-indigo-500 items-center justify-center">
             <span className="text-white font-sora font-black text-xs">E</span>
           </div>
-          <div className="h-4 w-px bg-gray-200 dark:bg-surface-dark-4" />
-          <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">
+          <div className="hidden sm:block h-4 w-px bg-gray-200 dark:bg-surface-dark-4" />
+          <span className="truncate text-sm font-semibold text-gray-700 dark:text-gray-300">
             {exam?.title ?? 'Exam in Progress'}
           </span>
         </div>
 
-        <div className={`flex items-center gap-2 px-4 py-1.5 rounded-xl border font-mono font-bold text-lg transition-colors ${
+        <div className={`flex shrink-0 items-center gap-2 px-2 sm:px-4 py-1.5 rounded-xl border font-mono font-bold text-lg transition-colors ${
           isUrgent ? 'bg-red-50 border-red-200 text-red-600 dark:bg-red-900/20 dark:border-red-800 dark:text-red-400 animate-pulse'
                    : 'bg-amber-50 border-amber-200 text-amber-700 dark:bg-amber-900/20 dark:border-amber-700'}`}>
           <Clock size={15} />
@@ -383,11 +387,29 @@ function ActiveExamContent({
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-brand-500 to-indigo-500 text-white text-xs font-bold flex items-center justify-center">
+          <ThemeToggle />
+          <div className="hidden sm:flex w-7 h-7 rounded-lg bg-gradient-to-br from-brand-500 to-indigo-500 text-white text-xs font-bold items-center justify-center">
             {user?.name?.[0] ?? 'A'}
           </div>
           <span className="text-sm font-medium text-gray-700 dark:text-gray-300 hidden sm:block">{user?.name}</span>
         </div>
+      </div>
+      {!isSubmitted && <div role="status" aria-live="polite" className="border-b border-slate-200 bg-white px-3 py-2 text-xs font-medium dark:border-slate-700 dark:bg-slate-900 sm:px-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className={`flex items-center gap-1.5 ${connection === 'online' ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-300'}`}>
+            {offline ? <WifiOff size={14} /> : <Wifi size={14} />}
+            {offline ? 'Offline' : connection === 'online' ? 'Connected' : 'Connecting…'}
+          </span>
+          <span className={`flex items-center gap-1.5 ${pending ? 'text-amber-700 dark:text-amber-300' : 'text-slate-600 dark:text-slate-300'}`}>
+            {pending ? <><CloudOff size={14} /> Changes pending</> : saveStatus === 'saving'
+              ? <><Loader2 size={14} className="motion-safe:animate-spin" /> Saving…</>
+              : <><CheckCheck size={15} /> All changes saved</>}
+          </span>
+        </div>
+        {(pending || offline) && <p className="mt-1 text-amber-800 dark:text-amber-300">
+          {pending && 'An answer could not be saved. '}Keep this tab open and reconnect before time runs out. Changes retry automatically.
+        </p>}
+      </div>}
       </header>
       {hasCamera && !isSubmitted && (
         <div className="flex flex-wrap items-center justify-center gap-2 bg-indigo-50 px-4 py-2 text-xs text-indigo-900">
@@ -399,7 +421,7 @@ function ActiveExamContent({
       )}
 
       {alert && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 bg-red-600 text-white text-sm font-semibold px-5 py-3 rounded-xl shadow-2xl animate-slide-down max-w-lg">
+        <div className="fixed top-24 w-[calc(100%-1.5rem)] left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 bg-red-600 text-white text-sm font-semibold px-5 py-3 rounded-xl shadow-2xl animate-slide-down max-w-lg">
           <AlertTriangle size={16} className="flex-shrink-0 text-amber-300" />
           <span className="flex-1">{alert}</span>
           <button onClick={() => setAlert(null)} className="p-1 hover:bg-white/20 rounded-lg transition-colors">
@@ -408,29 +430,33 @@ function ActiveExamContent({
         </div>
       )}
 
-      <div className="flex flex-1 overflow-hidden">
-        <main className="flex-1 overflow-y-auto p-5 lg:p-8">
+      <div className="flex flex-1 flex-col lg:flex-row">
+        <main className="min-w-0 flex-1 p-3 sm:p-5 lg:p-8">
           <div className="max-w-2xl mx-auto">
-            <div className="card p-6 mb-4">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-bold uppercase tracking-wide text-brand-600">
+            <div className="card mb-4 p-4 sm:p-6 [overflow-wrap:anywhere]">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <span className="text-xs font-bold uppercase tracking-wide text-brand-600 dark:text-brand-400">
                   Question {currentIndex + 1} of {totalQuestions}
                 </span>
-                <span className="text-xs font-medium text-gray-500 bg-gray-100 dark:bg-surface-dark-3 px-2.5 py-1 rounded-lg">
-                  {q?.marks ?? 4} Marks · No negative marking
-                </span>
+                <button type="button" disabled={isSubmitted} aria-pressed={marked}
+                  onClick={() => toggleReview(idOf(q))}
+                  className={`flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold ${marked ? 'bg-amber-100 text-amber-900' : 'bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-200'}`}>
+                  <Bookmark size={15} fill={marked ? 'currentColor' : 'none'} />
+                  {marked ? 'Marked for review' : 'Mark for review'}
+                </button>
               </div>
               <div className="h-1.5 bg-gray-100 dark:bg-surface-dark-4 rounded-full mb-5 overflow-hidden">
                 <div className="h-full bg-gradient-to-r from-brand-500 to-indigo-500 rounded-full transition-all duration-500"
                   style={{ width: `${((currentIndex + 1) / Math.max(1, totalQuestions)) * 100}%` }} />
               </div>
 
+              <p className="mb-2 text-xs text-slate-500 dark:text-slate-400">{q?.marks ?? 4} marks · No negative marking</p>
               <p className="text-base font-semibold text-gray-900 dark:text-white leading-relaxed mb-5 select-none">
                 {q?.text}
               </p>
 
               {answers.get(idOf(q))?.selectedOptionId && (
-                <button disabled={isSubmitted} onClick={clear} className="flex items-center gap-1 text-xs text-gray-400 hover:text-red-500 transition-colors mb-3">
+                <button disabled={isSubmitted} onClick={clear} className="flex items-center gap-1 min-h-9 text-xs text-slate-600 dark:text-slate-300 hover:text-red-500 transition-colors mb-2">
                   <X size={11} /> Clear answer
                 </button>
               )}
@@ -440,7 +466,7 @@ function ActiveExamContent({
                   const optId = idOf(opt) || String(i);
                   const selected = answers.get(idOf(q))?.selectedOptionId === optId;
                   return (
-                    <button key={optId} disabled={isSubmitted} onClick={() => select(optId)}
+                    <button key={optId} aria-pressed={selected} disabled={isSubmitted} onClick={() => select(optId)}
                       className={`w-full flex items-center gap-3.5 p-3.5 rounded-xl border-2 text-left transition-all select-none ${
                         selected
                           ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/20 text-gray-900 dark:text-white'
@@ -458,7 +484,7 @@ function ActiveExamContent({
               </div>
             </div>
 
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2 [&_.btn]:min-h-11 [&_.btn]:px-3">
               <Button variant="secondary" icon={<ChevronLeft size={14}/>}
                 onClick={() => goToQuestion(Math.max(0, currentIndex - 1))}
                 disabled={currentIndex === 0}>
@@ -472,7 +498,8 @@ function ActiveExamContent({
           </div>
         </main>
 
-        <aside className="w-64 flex-shrink-0 border-l border-gray-200 dark:border-surface-dark-4 bg-white dark:bg-surface-dark overflow-y-auto p-4 hidden lg:block">
+        <aside className="flex w-full flex-col gap-3 border-t border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-surface-dark lg:w-64 lg:shrink-0 lg:border-l lg:border-t-0">
+          <div className="hidden lg:block">
           <div className="aspect-[4/3] bg-gradient-to-br from-gray-900 to-gray-800 rounded-xl mb-3 flex items-center justify-center relative overflow-hidden shadow-inner">
             <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
             {!hasCamera && (
@@ -536,7 +563,11 @@ function ActiveExamContent({
             </div>
           </div>
 
-          <p className="text-[10px] font-bold uppercase tracking-widest text-gray-400 mb-2">Question Navigator</p>
+          </div>
+          <div className="mx-auto w-full max-w-2xl">
+          <p className="mb-3 flex justify-between text-xs font-semibold text-slate-600 dark:text-slate-300">
+            Question navigator <span>{markedCount} marked</span>
+          </p>
           <div className="grid grid-cols-5 gap-1.5 mb-2">
             {(exam?.questions ?? []).map((q2, i) => {
               const hasAnswered = !!answers.get(idOf(q2))?.selectedOptionId;
@@ -544,8 +575,10 @@ function ActiveExamContent({
               return (
                 <button
                   key={idOf(q2) || i}
-                  onClick={() => goToQuestion(i)}
-                  className={`h-8 rounded-lg text-xs font-semibold transition-all ${
+                  aria-label={`Question ${i + 1}, ${hasAnswered ? 'answered' : 'unanswered'}${answers.get(idOf(q2))?.markedForReview ? ', marked for review' : ''}`}
+                  aria-current={isCurrent ? 'step' : undefined}
+                  onClick={() => { goToQuestion(i); window.scrollTo({ top: 0, behavior: 'instant' }); }}
+                  className={`relative h-11 lg:h-9 rounded-lg text-xs font-semibold transition-all ${
                     isCurrent
                       ? 'bg-brand-600 text-white shadow-sm ring-2 ring-brand-300'
                       : hasAnswered
@@ -554,6 +587,7 @@ function ActiveExamContent({
                   }`}
                 >
                   {i + 1}
+                  {answers.get(idOf(q2))?.markedForReview && <Bookmark size={13} className="absolute -top-1 right-0 fill-amber-400 text-amber-700" />}
                 </button>
               );
             })}
@@ -562,6 +596,8 @@ function ActiveExamContent({
             <span className="text-green-600 font-semibold">{answered}</span> answered ·{' '}
             <span className="text-amber-600 font-semibold">{unattempted}</span> skipped
           </p>
+          </div>
+          <p className="text-center text-xs text-slate-600 dark:text-slate-300 lg:hidden">Integrity {proctorStatus.integrityScore}% · {proctorStatus.flagCount} flags</p>
         </aside>
       </div>
 
@@ -573,7 +609,8 @@ function ActiveExamContent({
         </>}
       >
         <div className="text-center py-2">
-          <p className="text-4xl mb-3">📋</p>
+          {markedCount > 0 && <p className="mb-3 text-sm font-semibold text-amber-700 dark:text-amber-300">{markedCount} marked for review</p>}
+          {saveStatus !== 'saved' && <p className="mb-3 text-sm text-amber-700 dark:text-amber-300">Some changes are still pending. Wait for confirmation before submitting.</p>}
           <p className="text-gray-600 dark:text-gray-400 text-sm mb-4">
             Results will be shown immediately after submission. Once submitted, you cannot change your answers.
           </p>

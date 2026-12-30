@@ -32,6 +32,7 @@ function SettingRow({ label, desc, checked, onChange, disabled }: { label: strin
 export function SettingsPage() {
   const { success, error } = useToast();
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const [settings, setSettings] = useState<PlatformSettingsData>({
@@ -58,7 +59,7 @@ export function SettingsPage() {
   useEffect(() => {
     settingsService.getSettings()
       .then(setSettings)
-      .catch(() => {})
+      .catch(() => setFailed(true))
       .finally(() => setLoading(false));
   }, []);
 
@@ -68,11 +69,34 @@ export function SettingsPage() {
   const updateNotif = (key: keyof PlatformSettingsData['notifications']) => (val: boolean) =>
     setSettings(prev => ({ ...prev, notifications: { ...prev.notifications, [key]: val } }));
 
+  async function selectLogo(file: File) {
+    if (file.type !== 'image/png' || file.size > 65536) {
+      error('Choose a PNG logo up to 64 KB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => error('Could not read the logo.');
+    reader.onload = async () => {
+      const image = new Image();
+      image.src = String(reader.result);
+      try {
+        await image.decode();
+        if (image.naturalWidth > 512 || image.naturalHeight > 512) {
+          error('Choose a logo no larger than 512 × 512 pixels.');
+          return;
+        }
+        setSettings(prev => ({ ...prev, institutionLogo: image.src }));
+      } catch { error('Could not open this PNG.'); }
+    };
+    reader.readAsDataURL(file);
+  }
+
   const handleSave = async () => {
     try {
       setSaving(true);
       const updated = await settingsService.updateSettings(settings);
       setSettings(updated);
+      window.dispatchEvent(new Event('examai:branding'));
       success('Settings saved successfully');
     } catch (err) {
       error((err as { message?: string } | null)?.message || 'Failed to save settings');
@@ -80,6 +104,8 @@ export function SettingsPage() {
       setSaving(false);
     }
   };
+
+  if (failed) return <p role="alert">Could not load settings. <button className="underline" onClick={() => window.location.reload()}>Retry</button></p>;
 
   if (loading) {
     return (
@@ -136,7 +162,7 @@ export function SettingsPage() {
           ] as [keyof PlatformSettingsData['notifications'], string, string][]).map(([key, label, desc]) => {
             const missing = key === 'dashboardPush' ? '' : key === 'smsAlerts'
               ? (settings.delivery?.sms ? '' : 'Configure an SMS gateway and recipient on the server.')
-              : (settings.delivery?.email ? '' : 'Configure SMTP and an email recipient on the server.');
+              : (settings.delivery?.email ? '' : 'Configure email delivery and select an alert recipient.');
             return <SettingRow key={key} label={label} desc={missing || desc}
               disabled={!!missing} checked={settings.notifications[key]} onChange={updateNotif(key)} />;
           })}
@@ -150,8 +176,22 @@ export function SettingsPage() {
         </div>
         <div className="px-6 py-4 space-y-4">
           <div>
-            <label className="label">Institution Name</label>
-            <input className="input max-w-sm" value={settings.institutionName} onChange={e => setSettings(s => ({ ...s, institutionName: e.target.value }))} />
+            <label className="label" htmlFor="institution-name">Institution Name</label>
+            <input id="institution-name" maxLength={200} className="input max-w-sm" value={settings.institutionName} onChange={e => setSettings(s => ({ ...s, institutionName: e.target.value }))} />
+          </div>
+          <div>
+            <label className="label" htmlFor="institution-logo">Dashboard logo</label>
+            <input id="institution-logo" type="file" accept="image/png" className="block w-full min-w-0 text-sm"
+              onChange={e => {
+                const file = e.target.files?.[0];
+                if (file) void selectLogo(file);
+                e.target.value = '';
+              }} />
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">PNG, up to 64 KB and 512 × 512 pixels.</p>
+            {settings.institutionLogo && <div className="mt-3 flex items-center gap-3">
+              <img src={settings.institutionLogo} alt="Logo preview" className="h-12 w-12 rounded-lg bg-white object-contain" />
+              <Button size="sm" variant="secondary" onClick={() => setSettings(s => ({ ...s, institutionLogo: '' }))}>Remove logo</Button>
+            </div>}
           </div>
           <div>
             <label className="label">Default Passing Marks (%)</label>

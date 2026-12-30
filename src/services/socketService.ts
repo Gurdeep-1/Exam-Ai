@@ -3,7 +3,7 @@ import { backendOrigin } from './backendReady';
 import { tokenStorage } from '../utils/tokenStorage';
 import type { ProctorStatus, ProctoringFlag } from '../types';
 
-let socket: Socket | null = null;
+import { socket, connectSocket, disconnectSocket } from './socketSession';
 
 export function openSocket(): Socket {
   const client = io(backendOrigin || window.location.origin, {
@@ -26,14 +26,10 @@ export function openSocket(): Socket {
 
 export const socketService = {
   connect(): Socket {
-    socket ??= openSocket();
-    return socket;
+    return connectSocket(openSocket);
   },
 
-  disconnect(): void {
-    socket?.disconnect();
-    socket = null;
-  },
+  disconnect: disconnectSocket,
 
   // ── Student ──────────────────────────────────
   joinExam(examId: string, attemptId: string, status: ProctorStatus): void {

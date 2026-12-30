@@ -5,7 +5,9 @@ import { tokenStorage } from '../utils/tokenStorage';
 import type { ApiResponse, ApiError } from '../types';
 
 // ── Instance ───────────────────────────────────────────────
-const waitForServer = backendReady(backendOrigin);
+const waitForServer = backendReady(backendOrigin, waiting => {
+  window.dispatchEvent(new CustomEvent('examai:waking', { detail: waiting }));
+});
 const apiBaseUrl = backendOrigin + '/api';
 const api: AxiosInstance = axios.create({
   baseURL:        apiBaseUrl,

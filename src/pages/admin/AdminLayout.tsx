@@ -1,3 +1,5 @@
+import { DashboardBrand } from '../../components/shared/DashboardBrand';
+import { ThemeToggle } from '../../components/shared/ThemeToggle';
 import { openSocket } from '../../services/socketService';
 import { useToast } from '../../components/shared/Toast';
 import { useEffect, useRef, useState } from 'react';
@@ -56,11 +58,9 @@ export function AdminLayout() {
       !mobile && (collapsed ? 'w-[64px]' : 'w-[220px]')
     )}>
       <div className="flex items-center gap-2.5 h-[60px] px-4 border-b border-gray-100 dark:border-surface-dark-4 flex-shrink-0">
-        <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-brand-600 to-indigo-500 flex items-center justify-center flex-shrink-0 cursor-pointer"
-          onClick={() => navigate('/')}>
-          <span className="text-white font-sora font-black text-sm">E</span>
-        </div>
-        {!collapsed && <span className="font-sora text-base font-semibold text-gray-900 dark:text-white whitespace-nowrap">Exam<strong className="text-brand-600">AI</strong></span>}
+        <button aria-label="ExamAI home" className="flex min-w-0 items-center gap-2.5" onClick={() => navigate('/')}>
+          <DashboardBrand collapsed={collapsed} />
+        </button>
         {mobile && (
           <button aria-label="Close navigation" onClick={() => drawer.current?.close()}
             className="ml-auto grid h-10 w-10 place-items-center rounded-lg text-gray-500">
@@ -138,7 +138,8 @@ export function AdminLayout() {
             />
           </div>
 
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-1 sm:gap-2">
+            <ThemeToggle />
             <button
               onClick={() => {
                 navigate(lastAlert ? `/admin/proctor?examId=${lastAlert}` : '/admin/proctor');

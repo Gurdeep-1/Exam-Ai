@@ -1,11 +1,18 @@
+import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../components/shared/Toast';
+import { settingsService } from '../../services/settingsService';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Home, Printer, CheckCircle, XCircle, Minus, ShieldCheck, ShieldAlert, ArrowLeft } from 'lucide-react';
+import { Home, Printer, Download, CheckCircle, XCircle, Minus, ShieldCheck, ShieldAlert, ArrowLeft } from 'lucide-react';
 import { Button } from '../../components/shared/Button';
 import { resultService, type StudentQuestionResult } from '../../services/resultService';
 
 export function ResultPage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const toast = useToast();
+  const [downloading, setDownloading] = useState(false);
+  const [submitted, setSubmitted] = useState('');
   const { attemptId } = useParams();
 
   const [loading, setLoading] = useState(true);
@@ -39,6 +46,7 @@ export function ResultPage() {
         const { attempt, exam, questionResults } = await resultService.getStudentResult(attemptId);
         if (!isMounted) return;
 
+        setSubmitted(attempt.submittedAt ? new Date(attempt.submittedAt).toLocaleDateString(undefined, { dateStyle: 'long' }) : '');
         setDisqualified(attempt.status === 'disqualified');
         setExamTitle(exam?.title || 'Exam');
         setExamGrade(exam?.grade || '');
@@ -76,6 +84,24 @@ export function ResultPage() {
     loadResult();
     return () => { isMounted = false; };
   }, [attemptId]);
+
+  async function download() {
+    if (!attemptId || !user || disqualified || !submitted) return;
+    setDownloading(true);
+    try {
+      const [{ downloadCertificate }, brand] = await Promise.all([
+        import('../../utils/resultCertificate'), settingsService.getBranding(),
+      ]);
+      await downloadCertificate({
+        id: attemptId, name: user.name, exam: examTitle, date: submitted, passed,
+        score, total: totalMarks, percentage, grade,
+      }, brand);
+    } catch {
+      toast.error('Could not download the certificate. Please retry or use Print Result.');
+    } finally {
+      setDownloading(false);
+    }
+  }
 
   if (loading) {
     return (
@@ -124,12 +150,12 @@ export function ResultPage() {
           >
             <ArrowLeft size={16} /> Back to Dashboard
           </button>
-          <span className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-brand-50 text-brand-700 dark:bg-brand-900/20 dark:text-brand-400">
+          <span className="hidden sm:inline text-xs font-semibold px-2.5 py-1 rounded-lg bg-brand-50 text-brand-700 dark:bg-brand-900/20 dark:text-brand-400">
             ExamAI Immediate Result
           </span>
         </div>
 
-        <div className="card p-8 text-center relative overflow-hidden">
+        <div className="card p-4 sm:p-8 text-center relative overflow-hidden">
           <p className="text-xs font-bold uppercase tracking-widest text-brand-600 dark:text-brand-400 mb-1">
             Exam Evaluation Complete
           </p>
@@ -171,7 +197,7 @@ export function ResultPage() {
             {passed ? 'Passed Examination' : 'Needs Improvement'}
           </div>
 
-          <div className="grid grid-cols-4 gap-2.5 mt-2 text-left">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mt-2 text-left">
             <div className="bg-gray-50 dark:bg-surface-dark-3 rounded-xl p-3">
               <p className="font-sora text-xl font-extrabold text-brand-600">{score}/{totalMarks}</p>
               <p className="text-[11px] font-medium text-gray-500 mt-0.5">Total Marks</p>
@@ -204,7 +230,10 @@ export function ResultPage() {
             <span className="font-bold text-gray-500">{integrityScore}% Integrity</span>
           </div>
 
-          <div className="flex gap-2 justify-center mt-6 flex-wrap">
+          <div className="mt-6 flex flex-wrap justify-center gap-2 print:hidden">
+            {submitted && <Button icon={<Download size={14} />} loading={downloading} onClick={download}>
+              Download certificate (PDF)
+            </Button>}
             <Button variant="secondary" icon={<Home size={13}/>} onClick={() => navigate('/student')}>
               Student Portal
             </Button>

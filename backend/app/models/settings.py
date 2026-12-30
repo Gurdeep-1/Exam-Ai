@@ -30,6 +30,7 @@ class PlatformSettings(Record):
     proctor: ProctorDefaults = Field(default_factory=ProctorDefaults)
     notifications: NotificationSettings = Field(default_factory=NotificationSettings)
     institution_name: str = ""
+    institution_logo: str = ""
     default_passing_marks: int = 40
     max_exam_duration: int = 180
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
@@ -54,6 +55,7 @@ class PlatformSettings(Record):
                 "dashboardPush": self.notifications.dashboard_push,
             },
             "institutionName": self.institution_name,
+            "institutionLogo": self.institution_logo,
             "defaultPassingMarks": self.default_passing_marks,
             "maxExamDuration": self.max_exam_duration,
             "updatedAt": self.updated_at.isoformat() if self.updated_at else None,

@@ -4,6 +4,16 @@ For a personal pilot, follow the [₹0 Vercel, Render and Neon deployment guide]
 
 Exam-Ai runs a React examination interface, a FastAPI API, an authenticated Socket.IO server and PostgreSQL. The API applies numbered SQL migrations from `backend/migrations` during startup and creates a superadmin in an empty user table. Questions and options belong to each exam. PostgreSQL stores them as JSONB. Attempts reference both the student and the exam, and updates to the same attempt take a row lock.
 
+## Dashboard and exam controls
+
+- Administrators can set the institution name and a PNG dashboard logo in **Settings → General**. Migration 005 adds the optional logo column. Use a PNG up to 64 KB and 512 × 512 pixels. The name and logo also appear on result certificates.
+- **Students** displays the account state separately from integrity scores and flag counts. Changing an account's active state preserves its history.
+- The student dashboard shows a countdown to the next scheduled exam. The performance chart opens individual results. Subject averages exclude disqualified and unfinished attempts.
+- During an exam, **Mark for review** works on both answered and unanswered questions. Marking a question does not change its grade. The navigator shows which questions still need review.
+- **Connected** describes the live connection. **All changes saved** confirms that the answer queue is clear. If changes are pending, keep the original tab open and reconnect before the deadline. The server timer continues during outages. The browser retries saves and uses tab storage when available. Closing the tab can lose unsynced edits.
+- **Download certificate (PDF)** generates an unsigned student copy for graded attempts. Use the stored result and attempt ID for verification. Disqualified attempts have no certificate.
+- Light and dark mode preferences are saved locally in the browser.
+
 ## Local development
 
 Use Node.js 22, Python 3.12 or later, and PostgreSQL 17. Run the commands from the directory containing `package.json`. On macOS and Linux the npm server scripts use `backend/venv/bin/python`. Windows users can use WSL or use the Docker setup below.

@@ -105,7 +105,7 @@ export function StudentsPage() {
 
       <div className="card overflow-x-auto">
         <table className="table-base">
-          <thead><tr><th>Student</th><th>Roll No.</th><th>Contact</th><th>Exams</th><th>Avg Score</th><th>Integrity</th><th>Status</th><th></th></tr></thead>
+          <thead><tr><th>Student</th><th>Roll No.</th><th>Contact</th><th>Exams</th><th>Avg Score</th><th>Integrity</th><th>Account</th><th></th></tr></thead>
           <tbody>
             {loading ? (
               <tr><td colSpan={8} className="text-center py-8 text-sm text-gray-400"><Loader2 size={14} className="inline animate-spin mr-2" />Loading students…</td></tr>
@@ -116,7 +116,7 @@ export function StudentsPage() {
               const avg = s.stats?.avgPercentage ?? 0;
               const integrity = s.stats?.integrityScore ?? 100;
               const inactive = s.isActive === false;
-              const flagged = (s.stats?.flagCount ?? 0) > 0;
+              const flags = s.stats?.flagCount ?? 0;
               return (
                 <tr key={s.id} className="cursor-pointer" onClick={() => setSelected(s)}>
                   <td>
@@ -131,11 +131,14 @@ export function StudentsPage() {
                   <td data-label="Contact" className="text-xs text-gray-500">{s.email || s.phone}</td>
                   <td data-label="Exams">{examsTaken}</td>
                   <td data-label="Avg Score"><span className={`font-semibold ${avg >= 80 ? 'text-green-600' : avg >= 60 ? 'text-amber-600' : 'text-gray-500'}`}>{examsTaken ? `${avg}%` : '—'}</span></td>
-                  <td data-label="Integrity"><IntegrityBar value={integrity} /></td>
-                  <td data-label="Status">
-                    <Badge variant={inactive ? 'ended' : flagged ? 'flag' : 'live'}>
-                      {inactive ? 'Inactive' : flagged ? 'Flagged' : 'Active'}
-                    </Badge>
+                  <td data-label="Integrity">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <IntegrityBar value={integrity} />
+                      {flags > 0 && <Badge variant="flag">{flags} {flags === 1 ? 'flag' : 'flags'}</Badge>}
+                    </div>
+                  </td>
+                  <td data-label="Account">
+                    <Badge variant={inactive ? 'ended' : 'live'}>{inactive ? 'Inactive' : 'Active'}</Badge>
                   </td>
                   <td><Button variant="secondary" size="sm">View</Button></td>
                 </tr>
@@ -158,6 +161,9 @@ export function StudentsPage() {
       >
         {selected && (
           <div className="space-y-4">
+            <Badge variant={selected.isActive === false ? 'ended' : 'live'}>
+              {selected.isActive === false ? 'Inactive' : 'Active'}
+            </Badge>
             <div className="grid grid-cols-1 min-[420px]:grid-cols-3 gap-3">
               {[
                 ['Exams Taken', selected.stats?.examsTaken ?? 0],

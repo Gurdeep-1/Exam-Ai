@@ -1,3 +1,4 @@
+import { ThemeToggle } from '../components/shared/ThemeToggle';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Eye, EyeOff, Shield, Zap, Lock, Mail, Smartphone } from 'lucide-react';
@@ -35,18 +36,12 @@ export function LoginPage() {
   const [retryAt, setRetryAt] = useState(0);
   const [remaining, setRemaining] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [starting, setStarting] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const signingIn = mode === 'password';
   const choosing = !signingIn && !challenge;
   const unavailable = choosing && options && !options[method];
 
-  useEffect(() => {
-    if (!busy || !import.meta.env.VITE_BACKEND_URL) return;
-    const timer = setTimeout(() => setStarting(true), 2500);
-    return () => { clearTimeout(timer); setStarting(false); };
-  }, [busy]);
   useEffect(() => {
     identity.options().then(setOptions).catch(() => setOptions(null));
   }, []);
@@ -115,10 +110,13 @@ export function LoginPage() {
     <div className="min-h-screen grid grid-cols-1 lg:grid-cols-2 font-sans">
       <main className="flex flex-col justify-center px-5 sm:px-16 py-9 bg-white dark:bg-surface-dark">
         <div className="w-full max-w-md mx-auto">
-          <button onClick={() => navigate('/')} className="flex items-center gap-2.5 mb-7">
+          <div className="mb-7 flex items-center justify-between">
+          <button onClick={() => navigate('/')} className="flex items-center gap-2.5">
             <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-brand-600 to-indigo-500 flex items-center justify-center text-white font-sora font-black">E</span>
             <span className="font-sora text-xl font-semibold">Exam<strong className="text-brand-600">AI</strong></span>
           </button>
+          <ThemeToggle />
+          </div>
           <h1 className="font-sora text-3xl font-extrabold mb-2">{titles[mode]}</h1>
           <p className="text-gray-500 dark:text-gray-400 mb-5 text-sm [overflow-wrap:anywhere]">
             {challenge ? mode === 'invite' ? 'Enter the invitation code from your email and set your password.'
@@ -189,9 +187,6 @@ export function LoginPage() {
             {needsFactor && <label><span className="label">Authenticator code</span>
               <input required inputMode="numeric" autoComplete="one-time-code" className="input" maxLength={6} pattern="[0-9]{6}" value={factor} onChange={e=>setFactor(e.target.value)}/>
             </label>}
-            {starting && <p role="status" className="text-sm text-brand-600 dark:text-brand-400">
-              Connecting to ExamAI… After a period of inactivity the server may take about a minute to start.
-            </p>}
             {notice && <p role="status" className="text-sm text-gray-600 dark:text-gray-300">{notice}</p>}
             {error && <p role="alert" className="rounded-xl bg-red-50 text-red-700 text-sm p-3">{error}</p>}
             <Button type="submit" size="lg" loading={busy} disabled={!!unavailable}>{action}</Button>

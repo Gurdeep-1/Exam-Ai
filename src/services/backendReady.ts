@@ -4,7 +4,7 @@ export const backendOrigin = (import.meta.env.VITE_BACKEND_URL || '').trim().rep
 
 // Only probe when there is user activity after an idle period. Never replay a
 // login, OTP request or edit. Concurrent requests wait for one shared probe.
-export function backendReady(origin: string) {
+export function backendReady(origin: string, onWake?: (waiting: boolean) => void) {
   let checked = -Infinity;
   let pending: Promise<void> | undefined;
   async function wake() {
@@ -28,7 +28,14 @@ export function backendReady(origin: string) {
   return async () => {
     if (!origin) return;
     if (Date.now() - checked > 12 * 60_000) {
-      pending ??= wake().finally(() => { pending = undefined; });
+      if (!pending) {
+        const notice = setTimeout(() => onWake?.(true), 1500);
+        pending = wake().finally(() => {
+          clearTimeout(notice);
+          onWake?.(false);
+          pending = undefined;
+        });
+      }
       await pending;
     }
     checked = Date.now();

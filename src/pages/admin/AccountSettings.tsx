@@ -11,7 +11,8 @@ export function AccountSettings({ onSaved }: { onSaved: () => void }) {
   const owner = user?.role === 'superadmin';
   const [directory, setDirectory] = useState<StaffDirectory>();
   const [ids, setIds] = useState<string[]>([]);
-  const [ready, setReady] = useState(false);
+  const [delivery, setDelivery] = useState<{ email: boolean; sms: boolean }>();
+  const ready = delivery?.email;
   const [task, setTask] = useState<Task | null>(null);
   const [password, setPassword] = useState('');
   const [email, setEmail] = useState('');
@@ -27,7 +28,7 @@ export function AccountSettings({ onSaved }: { onSaved: () => void }) {
       const [staff, options] = await Promise.all([identity.accounts(), identity.options()]);
       setDirectory(staff);
       setIds(staff.accounts.filter(a => a.selected).map(a=>a.id));
-      setReady(options.email);
+      setDelivery(options);
     } catch {
       setError('Could not load administrator settings. Please refresh.');
     }
@@ -102,7 +103,15 @@ export function AccountSettings({ onSaved }: { onSaved: () => void }) {
         {directory?.canClaim && <Button variant="secondary" size="sm" disabled={busy} onClick={()=>open('claim')}>Claim superadmin access</Button>}
       </div>
       {directory?.canClaim && <p className="text-xs">Claim superadmin access before changing the original sign-in email.</p>}
-      {directory && !ready && <p className="text-xs text-amber-700 dark:text-amber-300">Configure SMTP to verify email changes and send invitations.</p>}
+      {delivery && <div className="space-y-2 rounded-xl bg-slate-50 p-4 dark:bg-slate-900">
+        <h3 className="text-sm font-semibold">Verification and password recovery</h3>
+        <p>Email · {ready ? 'Configured' : 'Unavailable'} &nbsp; SMS · {delivery.sms ? 'Configured' : 'Unavailable'}</p>
+        <div className="space-y-1 text-xs text-slate-600 dark:text-slate-300">
+          {!ready && <p>For email codes and invitations, configure a verified sender (SMTP_FROM) and BREVO_API_KEY or SMTP on the server.</p>}
+          {!delivery.sms && <p>For student phone codes, configure SMS_WEBHOOK_URL and SMS_WEBHOOK_TOKEN on the server.</p>}
+          <p>Administrators use email for recovery. Alert recipients are managed separately.</p>
+        </div>
+      </div>}
       {task && <form onSubmit={submit} className="space-y-3 rounded-xl bg-gray-50 dark:bg-surface-dark-3 p-4">
         {task === 'claim' && <p>As the original administrator, you can manage staff invitations and notification recipients.</p>}
         {(task === 'email' || task === 'invite') && <label className="block">

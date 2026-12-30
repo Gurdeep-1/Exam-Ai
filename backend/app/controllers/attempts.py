@@ -217,27 +217,20 @@ async def get_my_attempts(user: dict) -> dict:
     attempts_db = await Attempt.rows(
         "student_id = %s", (user["id"],), suffix="ORDER BY created_at DESC"
     )
-    exam_cache: dict[str, dict] = {}
+    if not attempts_db:
+        return {"success": True, "data": []}
+    # History needs exam labels, not the question bank for every past exam.
+    async with connection() as conn:
+        rows = await conn.execute(
+            "SELECT id, title, subject, grade, duration FROM exams WHERE id = ANY(%s)",
+            ([a.exam_id for a in attempts_db],),
+        )
+        exams = {row["id"]: row for row in await rows.fetchall()}
     output = []
-    for a in attempts_db:
-        d = a.to_dict()
-        eid = d["examId"]
-        if eid not in exam_cache:
-            try:
-                ex = await Exam.get(eid)
-                if ex:
-                    exam_cache[eid] = {
-                        "id": str(ex.id),
-                        "title": ex.title,
-                        "subject": ex.subject,
-                        "grade": ex.grade,
-                        "duration": ex.duration,
-                    }
-            except Exception:
-                pass
-        if eid in exam_cache:
-            d["examId"] = exam_cache[eid]
-        output.append(d)
+    for attempt in attempts_db:
+        data = attempt.to_dict()
+        data["examId"] = exams.get(attempt.exam_id, attempt.exam_id)
+        output.append(data)
     return {"success": True, "data": output}
 
 

@@ -1,3 +1,4 @@
+import { ThemeToggle } from '../components/shared/ThemeToggle';
 import { useNavigate } from 'react-router-dom';
 import { Shield, Zap, BarChart2, Lock, CheckCircle, Users, ArrowRight } from 'lucide-react';
 
@@ -23,12 +24,12 @@ export function HomePage() {
     <div className="font-sans">
       {/* ── Navbar ── */}
       <nav className="h-16 bg-white/90 dark:bg-surface-dark/90 backdrop-blur-md border-b border-gray-200 dark:border-surface-dark-4 sticky top-0 z-50">
-        <div className="max-w-6xl mx-auto px-6 h-full flex items-center justify-between">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 h-full flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-brand-600 to-indigo-500 flex items-center justify-center">
               <span className="text-white font-sora font-black text-sm">E</span>
             </div>
-            <span className="font-sora font-semibold text-gray-900 dark:text-white">Exam<strong className="text-brand-600">AI</strong></span>
+            <span className="hidden sm:inline font-sora font-semibold text-gray-900 dark:text-white">Exam<strong className="text-brand-600">AI</strong></span>
           </div>
           <div className="hidden md:flex items-center gap-6 text-sm font-medium text-gray-500">
             <a href="#features" className="hover:text-gray-900 transition-colors">Features</a>
@@ -36,8 +37,9 @@ export function HomePage() {
             <a href="#stack"    className="hover:text-gray-900 transition-colors">Tech Stack</a>
           </div>
           <div className="flex items-center gap-2">
+            <ThemeToggle />
             <button onClick={() => navigate('/login')}
-              className="px-4 py-2 text-sm font-semibold text-gray-600 hover:text-brand-600 transition-colors">
+              className="px-2 sm:px-4 py-2 text-sm font-semibold text-gray-600 dark:text-gray-200 hover:text-brand-600 transition-colors">
               Login
             </button>
             <button onClick={() => navigate('/login', { state: { role: 'admin' } })}

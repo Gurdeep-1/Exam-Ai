@@ -1,3 +1,5 @@
+import { DashboardBrand } from '../../components/shared/DashboardBrand';
+import { ThemeToggle } from '../../components/shared/ThemeToggle';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -11,12 +13,10 @@ import {
   Clock3,
   FileText,
   Flame,
-  GraduationCap,
   History,
   LayoutDashboard,
   LogOut,
   Play,
-  Sparkles,
   Target,
   Trophy,
   UserRound,
@@ -52,7 +52,7 @@ function SectionHeading({ title, subtitle, action, onAction }: { title: string; 
         <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">{title}</h2>
         {subtitle && <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">{subtitle}</p>}
       </div>
-      {action && <button onClick={onAction} className="inline-flex items-center gap-1 text-sm font-semibold text-indigo-600 transition hover:text-indigo-700 dark:text-indigo-400"><span>{action}</span><ChevronRight size={16} /></button>}
+      {action && <button onClick={onAction} className="inline-flex items-center gap-1 text-sm font-semibold text-blue-600 transition hover:text-blue-700 dark:text-blue-400"><span>{action}</span><ChevronRight size={16} /></button>}
     </div>
   );
 }
@@ -84,6 +84,14 @@ function formatDateTime(value?: string | Date): string {
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return '—';
   return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+function countdown(start: string | Date, now: number) {
+  const seconds = Math.max(0, Math.ceil((new Date(start).getTime() - now) / 1000));
+  const days = Math.floor(seconds / 86400);
+  const clock = [Math.floor(seconds / 3600) % 24, Math.floor(seconds / 60) % 60, seconds % 60]
+    .map(n => String(n).padStart(2, '0')).join(':');
+  return days ? `${days}d ${clock}` : clock;
 }
 
 function examTitle(examId: MyAttempt['examId']): string {
@@ -193,7 +201,21 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
     },
   ];
 
-  const performanceTrend = completedAttempts.slice(0, 6).reverse().map(a => Math.round(a.percentage ?? 0));
+  const subjects = useMemo(() => {
+    const totals = new Map<string, { count: number; sum: number }>();
+    for (const attempt of completedAttempts) {
+      if (attempt.percentage == null) continue;
+      const name = (typeof attempt.examId !== 'string' && attempt.examId?.subject?.trim()) || 'Other';
+      const data = totals.get(name) ?? { count: 0, sum: 0 };
+      data.sum += attempt.percentage;
+      data.count++;
+      totals.set(name, data);
+    }
+    return Array.from(totals, ([name, { count, sum }]) => ({ name, count, score: Math.round(sum / count) }))
+      .sort((a, b) => a.score - b.score);
+  }, [completedAttempts]);
+
+  const trend = completedAttempts.slice(0, 6).reverse();
 
   const activity = results.slice(0, showActivity ? results.length : 4).map(a => ({
     title: `${a.status === 'disqualified' ? 'Disqualified from' : 'Completed'} ${examTitle(a.examId)}`,
@@ -258,25 +280,25 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 font-sans text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div className="min-h-screen [overflow-wrap:anywhere] bg-slate-50 font-sans text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur dark:border-slate-800 dark:bg-slate-950/90">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          <button onClick={() => handleNavigate('dashboard')} className="flex items-center gap-2.5 font-bold text-slate-900 dark:text-white">
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-500 text-white shadow-lg shadow-indigo-500/20"><GraduationCap size={20} /></span>
-            <span className="hidden sm:block">Exam<span className="text-indigo-600 dark:text-indigo-400">AI</span></span>
+          <button aria-label="Student dashboard" onClick={() => handleNavigate('dashboard')} className="flex min-w-0 items-center gap-2.5 text-slate-900 dark:text-white">
+            <DashboardBrand student />
           </button>
           <nav className="hidden items-center gap-1 md:flex">
             {[[LayoutDashboard, 'Dashboard'], [FileText, 'My Exams'], [BarChart3, 'Results']].map(([Icon, label]) => {
               const NavIcon = Icon as typeof LayoutDashboard;
-              return <button key={label as string} onClick={() => handleNavigate(String(label))} className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition ${label === 'Dashboard' ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-900 dark:hover:text-white'}`}><NavIcon size={16} />{label as string}</button>;
+              return <button key={label as string} onClick={() => handleNavigate(String(label))} className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition ${label === 'Dashboard' ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-900 dark:hover:text-white'}`}><NavIcon size={16} />{label as string}</button>;
             })}
           </nav>
           <div className="flex items-center gap-2 sm:gap-3">
+            <ThemeToggle />
             <button aria-label="Notifications" onClick={() => toast.info(inProgressAttempt ? 'You have an exam in progress.' : 'No new notifications.')} className="relative rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-900">
               <Bell size={19} />
               {inProgressAttempt && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-slate-950" />}
             </button>
-            <button onClick={() => handleNavigate('profile')} className="flex items-center gap-2 rounded-lg p-1 transition hover:bg-slate-100 dark:hover:bg-slate-900"><span className="grid h-8 w-8 place-items-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-500 text-sm font-bold text-white">{initial}</span><span className="hidden text-sm font-semibold sm:block">{firstName}</span></button>
+            <button onClick={() => handleNavigate('profile')} className="flex items-center gap-2 rounded-lg p-1 transition hover:bg-slate-100 dark:hover:bg-slate-900"><span className="grid h-8 w-8 place-items-center rounded-lg bg-gradient-to-br from-blue-500 to-sky-500 text-sm font-bold text-white">{initial}</span><span className="hidden text-sm font-semibold sm:block">{firstName}</span></button>
             <button
               aria-label="Sign out"
               title="Sign out"
@@ -297,37 +319,36 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
           </div>
         )}
 
-        <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-700 via-indigo-600 to-violet-600 px-6 py-7 text-white shadow-xl shadow-indigo-600/15 sm:px-8 sm:py-9">
+        <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-blue-800 via-blue-700 to-blue-500 px-6 py-7 text-white shadow-xl shadow-blue-600/15 sm:px-8 sm:py-9">
           <div className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-white/10 blur-2xl" />
           <div className="absolute bottom-0 right-16 h-32 w-32 rounded-full border-[24px] border-white/10" />
           <div className="relative flex flex-col items-start justify-between gap-6 md:flex-row md:items-center">
             <div>
-              <p className="mb-2 flex items-center gap-2 text-sm font-medium text-indigo-100"><Sparkles size={16} /> Your learning journey is on track</p>
-              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Good morning, {firstName} 👋</h1>
-              <p className="mt-2 max-w-xl text-sm leading-6 text-indigo-100 sm:text-base">
-                {inProgressAttempt
-                  ? `You have "${examTitle(inProgressAttempt.examId)}" in progress — pick up where you left off.`
-                  : nextExam
-                  ? `You have ${completedAttempts.length} completed exam${completedAttempts.length === 1 ? '' : 's'} in total. Next up: ${nextExam.title}.`
-                  : `You have ${completedAttempts.length} completed exam${completedAttempts.length === 1 ? '' : 's'} in total. Keep your momentum going.`}
+              <p className="mb-2 text-xs font-bold uppercase tracking-widest text-blue-100">{user?.institution || 'Student dashboard'}</p>
+              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Welcome, {firstName}</h1>
+              <p className="mt-2 max-w-xl text-sm leading-6 text-blue-100 sm:text-base">
+                {isLoading ? 'Checking your schedule…' : loadError ? 'Your schedule is unavailable.'
+                  : inProgressAttempt ? `Continue ${examTitle(inProgressAttempt.examId)} where you left off.`
+                  : availableExams.length ? `${availableExams.length} exam${availableExams.length === 1 ? ' is' : 's are'} ready to start.`
+                  : nextExam ? `Next up · ${nextExam.title}` : 'No exams are scheduled right now.'}
               </p>
             </div>
             {inProgressAttempt ? (
-              <button onClick={() => handleResumeExam(inProgressAttempt.id)} className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-bold text-indigo-700 shadow-lg transition hover:-translate-y-0.5 hover:shadow-xl"><Play size={16} fill="currentColor" /> Continue exam</button>
-            ) : nextExam ? (
-              <button onClick={() => { setShowSchedule(true); document.getElementById('schedule')?.scrollIntoView({ behavior: 'smooth' }); }} className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-bold text-indigo-700 shadow-lg transition hover:-translate-y-0.5 hover:shadow-xl"><Play size={16} fill="currentColor" /> View schedule</button>
+              <button onClick={() => handleResumeExam(inProgressAttempt.id)} className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-bold text-blue-700 shadow-lg transition hover:-translate-y-0.5 hover:shadow-xl"><Play size={16} fill="currentColor" /> Continue exam</button>
+            ) : nextExam && !availableExams.length ? (
+              <button onClick={() => { setShowSchedule(true); document.getElementById('schedule')?.scrollIntoView({ behavior: 'smooth' }); }} className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-bold text-blue-700 shadow-lg transition hover:-translate-y-0.5 hover:shadow-xl"><Play size={16} fill="currentColor" /> View schedule</button>
             ) : (
-              <button onClick={() => handleNavigate('exams')} className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-bold text-indigo-700 shadow-lg transition hover:-translate-y-0.5 hover:shadow-xl"><Play size={16} fill="currentColor" /> Browse exams</button>
+              <button onClick={() => handleNavigate('exams')} className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-bold text-blue-700 shadow-lg transition hover:-translate-y-0.5 hover:shadow-xl"><Play size={16} fill="currentColor" /> Browse exams</button>
             )}
           </div>
         </section>
 
-        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <section className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
           {stats.map(({ label, value, detail, icon: Icon, color, bg }) => (
-            <Card key={label} className="p-5">
+            <Card key={label} className="min-w-0 p-3 sm:p-5">
               <div className="flex items-start justify-between">
-                <div><p className="text-sm font-medium text-slate-500 dark:text-slate-400">{label}</p><p className="mt-2 text-3xl font-bold tracking-tight">{isLoading ? '—' : value}</p></div>
-                <span className={`grid h-10 w-10 place-items-center rounded-xl ${bg} ${color}`}><Icon size={20} /></span>
+                <div><p className="text-sm font-medium text-slate-500 dark:text-slate-400">{label}</p>{isLoading ? <div className="mt-2 h-8 w-16 rounded bg-slate-200 motion-safe:animate-pulse dark:bg-slate-700" /> : <p key={value} className="mt-2 text-3xl font-bold tracking-tight motion-safe:animate-fade-up">{value}</p>}</div>
+                <span className={`hidden h-10 w-10 place-items-center rounded-xl sm:grid ${bg} ${color}`}><Icon size={20} /></span>
               </div>
               <p className="mt-4 text-xs font-medium text-slate-500 dark:text-slate-400">{isLoading ? 'Loading…' : detail}</p>
             </Card>
@@ -335,67 +356,47 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
         </section>
 
         {nextExam && (
-          <section id="schedule" className="grid gap-6 xl:grid-cols-5">
+          <section id="schedule" className="scroll-mt-20">
             <Card className="overflow-hidden xl:col-span-3">
               <div className="flex flex-col gap-5 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
                 <div>
-                  <p className="text-sm font-semibold text-indigo-600 dark:text-indigo-400">UP NEXT</p>
+                  <p className="text-sm font-semibold text-blue-600 dark:text-blue-400">UP NEXT</p>
                   <h2 className="mt-1 text-xl font-bold">{nextExam.title}</h2>
                   <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{formatDateTime(nextExam.scheduledAt)}</p>
+                  <p className="mt-3 text-sm font-semibold tabular-nums text-blue-700 dark:text-blue-300">Starts in {countdown(nextExam.scheduledAt, now)}</p>
                 </div>
-                <span className="inline-flex w-fit items-center gap-2 rounded-lg bg-indigo-50 px-3 py-2 text-sm font-semibold text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300"><Clock3 size={16} /> {nextExam.duration} min</span>
+                <span className="inline-flex w-fit items-center gap-2 rounded-lg bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-700 dark:bg-blue-950/50 dark:text-blue-300"><Clock3 size={16} /> {nextExam.duration} min</span>
               </div>
               <div className="grid gap-4 p-5 sm:grid-cols-3">
                 <div><p className="text-xs font-medium uppercase tracking-wide text-slate-400">Total marks</p><p className="mt-1 text-lg font-bold">{nextExam.totalMarks}</p></div>
                 <div><p className="text-xs font-medium uppercase tracking-wide text-slate-400">Subject</p><p className="mt-1 text-lg font-bold">{nextExam.subject}</p></div>
-                <div className="flex items-end sm:justify-end"><button onClick={() => setShowSchedule(v => !v)} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-indigo-700 sm:w-auto"><CalendarDays size={16} /> {showSchedule ? 'Hide schedule' : 'View schedule'}</button></div>
+                <div className="flex items-end sm:justify-end"><button onClick={() => setShowSchedule(v => !v)} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-blue-700 sm:w-auto"><CalendarDays size={16} /> {showSchedule ? 'Hide schedule' : 'View schedule'}</button></div>
               </div>
               {showSchedule && <ul className="divide-y px-5 pb-4 text-sm">
                 {upcomingExams.map(e => <li key={e.id} className="flex justify-between gap-3 py-2"><strong>{e.title}</strong><span>{formatDateTime(e.scheduledAt)}</span></li>)}
               </ul>}
             </Card>
-            <Card className="p-5 xl:col-span-2">
-              <SectionHeading title="Performance" subtitle="Your last few exams" />
-              {performanceTrend.length ? (
-                <div className="flex h-36 items-end justify-between gap-3 border-b border-slate-100 pb-2 dark:border-slate-800">
-                  {performanceTrend.map((value, index) => (
-                    <div key={index} className="group flex h-full flex-1 flex-col justify-end gap-2">
-                      <div className="relative rounded-t-md bg-gradient-to-t from-indigo-600 to-violet-400 transition group-hover:from-indigo-700" style={{ height: `${Math.max(value, 4)}%` }}>
-                        <span className="absolute -top-5 left-1/2 hidden -translate-x-1/2 text-xs font-bold text-slate-600 group-hover:block dark:text-slate-300">{value}</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="py-8 text-center text-sm text-slate-400">Complete an exam to see your trend here.</p>
-              )}
-              <div className="mt-5 grid grid-cols-3 divide-x divide-slate-100 text-center dark:divide-slate-800">
-                <div><p className="text-lg font-bold">{avgPercentage !== null ? `${avgPercentage}%` : '—'}</p><p className="text-xs text-slate-500">Avg. score</p></div>
-                <div><p className="text-lg font-bold">{completedAttempts.length}</p><p className="text-xs text-slate-500">Completed</p></div>
-                <div><p className="text-lg font-bold">{completedAttempts.filter(a => a.passed).length}</p><p className="text-xs text-slate-500">Passed</p></div>
-              </div>
-            </Card>
           </section>
         )}
 
         <section className="grid gap-6 xl:grid-cols-5">
-          <div id="available-exams" className="xl:col-span-3">
+          <div id="available-exams" className="scroll-mt-20 xl:col-span-3">
             <SectionHeading title="Available exams" subtitle="Choose an assessment to begin" action="View all" onAction={() => handleNavigate('exams')} />
             {isLoading ? (
-              <div className="grid gap-4 md:grid-cols-3">{[0, 1, 2].map(i => <Card key={i} className="h-48 animate-pulse p-5" />)}</div>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{[0, 1, 2].map(i => <Card key={i} className="h-48 animate-pulse p-5" />)}</div>
             ) : availableExams.length ? (
-              <div className="grid gap-4 md:grid-cols-3">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {availableExams.map((exam) => {
                   const tone = subjectTone(exam.subject);
                   return (
-                    <Card key={exam.id} className="flex flex-col p-5 transition hover:-translate-y-1 hover:shadow-md">
+                    <Card key={exam.id} className="flex min-w-0 flex-col p-5 transition motion-safe:hover:-translate-y-1 hover:shadow-md [overflow-wrap:anywhere]">
                       <div className="flex items-start justify-between">
                         <span className={`rounded-lg px-2.5 py-1 text-xs font-bold ${toneClasses(tone)}`}>{exam.subject}</span>
                       </div>
                       <h3 className="mt-4 font-bold leading-5">{exam.title}</h3>
                       <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Live now</p>
-                      <div className="mt-4 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400"><Clock3 size={14} />{exam.duration} min<span>·</span><span>{exam.totalMarks} marks</span></div>
-                      <button onClick={() => handleStartExam(exam.id)} className="mt-5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 py-2.5 text-sm font-bold transition hover:border-indigo-600 hover:bg-indigo-50 hover:text-indigo-700 dark:border-slate-700 dark:hover:border-indigo-500 dark:hover:bg-indigo-950/30 dark:hover:text-indigo-300">
+                      <div className="mt-auto flex flex-wrap items-center gap-2 pt-4 text-xs text-slate-500 dark:text-slate-400"><Clock3 size={14} />{exam.duration} min<span>·</span><span>{exam.totalMarks} marks</span></div>
+                      <button onClick={() => handleStartExam(exam.id)} className="mt-5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 py-2.5 text-sm font-bold transition hover:border-blue-600 hover:bg-blue-50 hover:text-blue-700 dark:border-slate-700 dark:hover:border-blue-500 dark:hover:bg-blue-950/30 dark:hover:text-blue-300">
                         Start exam<ArrowRight size={15} />
                       </button>
                     </Card>
@@ -430,10 +431,10 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
 
         <section className="grid gap-6 xl:grid-cols-5">
           <div className="xl:col-span-3">
-            <div id="results" /><SectionHeading title={showAll ? 'All results' : 'Recent results'} subtitle="Your latest completed assessments" action="All results" onAction={() => handleNavigate('results')} />
+            <div id="results" className="scroll-mt-20" /><SectionHeading title={showAll ? 'All results' : 'Recent results'} subtitle="Your latest completed assessments" action="All results" onAction={() => handleNavigate('results')} />
             <Card className="overflow-x-auto">
               {results.length ? (
-                <table className="w-full min-w-[560px] text-left text-sm">
+                <table className="w-full text-left text-sm student-results">
                   <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-900/80 dark:text-slate-400">
                     <tr><th className="px-5 py-3 font-semibold">Assessment</th><th className="px-4 py-3 font-semibold">Score</th><th className="px-4 py-3 font-semibold">Grade</th><th className="px-5 py-3 font-semibold">Status</th></tr>
                   </thead>
@@ -444,7 +445,7 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
                         : result.passed ? {label: 'Passed', color: 'bg-green-50 text-green-700'} : {label: 'Failed', color: 'bg-amber-50 text-amber-700'};
                       return (
                         <tr key={result.id} onClick={() => navigate(`/result/${result.id}`)} className="cursor-pointer transition hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                          <td className="px-5 py-4"><p className="font-semibold text-slate-800 dark:text-slate-100">{examTitle(result.examId)}</p><p className="mt-0.5 text-xs text-slate-500">{formatDate(result.submittedAt)}</p></td>
+                          <td className="px-5 py-4"><button className="text-left font-semibold text-blue-700 dark:text-blue-300">{examTitle(result.examId)}</button><p className="mt-0.5 text-xs text-slate-500">{formatDate(result.submittedAt)}</p></td>
                           <td className="px-4 py-4 font-bold">{!dq && result.percentage != null ? `${Math.round(result.percentage)}%` : '—'}</td>
                           <td className="px-4 py-4 text-slate-600 dark:text-slate-300">{dq ? '—' : result.grade ?? '—'}</td>
                           <td className="px-5 py-4"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${status.color}`}>{status.label}</span></td>
@@ -460,28 +461,35 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
           </div>
 
           <div className="xl:col-span-2">
-            <SectionHeading title="Score overview" subtitle="Based on your recent assessments" />
-            <Card className="p-5">
-              {completedAttempts.length ? (
-                <div className="space-y-4">
-                  {completedAttempts.slice(0, 3).map((a) => (
-                    <div key={a.id}>
-                      <div className="mb-2 flex justify-between text-sm">
-                        <span className="font-medium">{examTitle(a.examId)}</span>
-                        <span className={`font-bold ${(a.percentage ?? 0) >= 70 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>{Math.round(a.percentage ?? 0)}%</span>
-                      </div>
-                      <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800">
-                        <div className={`h-2 rounded-full ${(a.percentage ?? 0) >= 70 ? 'bg-emerald-500' : 'bg-amber-500'}`} style={{ width: `${Math.max(a.percentage ?? 0, 4)}%` }} />
-                      </div>
-                    </div>
+            <SectionHeading title="Performance" subtitle="Completed exams only" />
+            <Card className="space-y-5 p-5">
+              {trend.length ? <>
+                <h3 className="text-sm font-semibold">Recent scores · oldest to newest</h3>
+                <div className="flex h-36 items-end justify-between gap-2 border-b border-slate-200 dark:border-slate-700">
+                  {trend.map((a, i) => (
+                    <button key={a.id} onClick={() => navigate(`/result/${a.id}`)}
+                      title={examTitle(a.examId)} aria-label={`${examTitle(a.examId)}, ${a.percentage}%, view result`}
+                      className="group flex h-full min-w-0 flex-1 flex-col justify-end gap-1 text-xs font-semibold">
+                      <span>{Math.round(a.percentage ?? 0)}%</span>
+                      <span className="w-full rounded-t-md bg-blue-500 transition-colors group-hover:bg-blue-700"
+                        style={{height: `${(a.percentage ?? 0) * 0.8}%`}} />
+                      <span className="w-full truncate pb-1 text-slate-500 dark:text-slate-300">{i + 1}</span>
+                    </button>
                   ))}
-                  <div className="rounded-xl bg-violet-50 p-3 text-sm text-violet-900 dark:bg-violet-950/40 dark:text-violet-200">
-                    <span className="font-semibold">Recommendation:</span> {avgPercentage !== null && avgPercentage < 70 ? 'Review your weaker subjects before the next exam.' : 'Keep up the consistent performance.'}
-                  </div>
                 </div>
-              ) : (
-                <p className="py-6 text-center text-sm text-slate-400">Insights will appear after your first exam.</p>
-              )}
+                <h3 className="text-sm font-semibold">Average by subject</h3>
+                {subjects.map(({ name, score, count }) => (
+                  <div key={name}>
+                    <div className="mb-2 flex justify-between gap-3 text-sm">
+                      <span className="break-words font-medium">{name} · {count} exam{count === 1 ? '' : 's'}</span>
+                      <span className="font-bold">{score}%</span>
+                    </div>
+                    <div className="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                      <div className="h-full rounded-full bg-blue-500" style={{width: `${score}%`}} />
+                    </div>
+                  </div>
+                ))}
+              </> : <p className="py-6 text-center text-sm text-slate-500">{isLoading ? 'Loading scores…' : 'Complete your first exam to see your progress.'}</p>}
             </Card>
           </div>
         </section>
@@ -492,10 +500,10 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
             {[[BookOpen, 'Practice test', 'Five math and reasoning questions', 'practice'], [History, 'Previous results', 'Review your attempts', 'results'], [Flame, 'Daily challenge', 'Maintain your streak', 'challenge'], [UserRound, 'My profile', 'View account details', 'profile']].map(([Icon, title, description, target]) => {
               const ActionIcon = Icon as typeof BookOpen;
               return (
-                <button key={title as string} onClick={() => handleNavigate(target as string)} className="group flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-indigo-300 hover:shadow-md dark:border-slate-800 dark:bg-slate-900 dark:hover:border-indigo-700">
-                  <span className="grid h-10 w-10 place-items-center rounded-xl bg-slate-100 text-indigo-600 transition group-hover:bg-indigo-600 group-hover:text-white dark:bg-slate-800 dark:text-indigo-400"><ActionIcon size={20} /></span>
+                <button key={title as string} onClick={() => handleNavigate(target as string)} className="group flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-blue-300 hover:shadow-md dark:border-slate-800 dark:bg-slate-900 dark:hover:border-blue-700">
+                  <span className="grid h-10 w-10 place-items-center rounded-xl bg-slate-100 text-blue-600 transition group-hover:bg-blue-600 group-hover:text-white dark:bg-slate-800 dark:text-blue-400"><ActionIcon size={20} /></span>
                   <span><span className="block text-sm font-bold">{title as string}</span><span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">{description as string}</span></span>
-                  <ChevronRight size={17} className="ml-auto text-slate-300 group-hover:text-indigo-500" />
+                  <ChevronRight size={17} className="ml-auto text-slate-300 group-hover:text-blue-500" />
                 </button>
               );
             })}
@@ -506,7 +514,7 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
       <nav className="fixed inset-x-0 bottom-0 z-30 flex justify-around border-t border-slate-200 bg-white px-2 py-2 md:hidden dark:border-slate-800 dark:bg-slate-950">
         {[[LayoutDashboard, 'Home'], [FileText, 'Exams'], [BarChart3, 'Results'], [UserRound, 'Profile']].map(([Icon, title]) => {
           const NavIcon = Icon as typeof LayoutDashboard;
-          return <button key={title as string} onClick={() => handleNavigate(title as string)} className={`flex flex-col items-center gap-1 rounded-lg px-4 py-1 text-[11px] font-medium ${title === 'Home' ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-500'}`}><NavIcon size={19} />{title as string}</button>;
+          return <button key={title as string} onClick={() => handleNavigate(title as string)} className={`flex flex-col items-center gap-1 rounded-lg px-4 py-1 text-[11px] font-medium ${title === 'Home' ? 'text-blue-600 dark:text-blue-400' : 'text-slate-500'}`}><NavIcon size={19} />{title as string}</button>;
         })}
       </nav>
       <div className="h-16 md:hidden" />
@@ -523,7 +531,7 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
       >
         <div className="space-y-3 text-sm">
           <div className="flex items-center gap-3">
-            <span className="grid h-12 w-12 place-items-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-500 text-lg font-bold text-white">{initial}</span>
+            <span className="grid h-12 w-12 place-items-center rounded-xl bg-gradient-to-br from-blue-500 to-sky-500 text-lg font-bold text-white">{initial}</span>
             <div>
               <p className="font-bold text-slate-900 dark:text-white">{displayName}</p>
               <p className="text-xs text-slate-500">{user?.email || user?.phone || 'Student Account'}</p>
