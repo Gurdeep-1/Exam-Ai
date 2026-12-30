@@ -74,6 +74,10 @@ def _setup_logging() -> None:
     root.addHandler(file_handler)
     root.addHandler(error_handler)
 
+    # HTTP request logs may contain the private SMS webhook URL.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
+
     # Silence noisy third-party loggers
     for noisy in ("motor", "pymongo", "asyncio", "uvicorn.access"):
         logging.getLogger(noisy).setLevel(logging.WARNING)

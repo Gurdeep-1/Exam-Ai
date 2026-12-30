@@ -12,29 +12,21 @@ from psycopg.types.json import Jsonb
 
 from app.database import transactional
 from app.logger import logger
-from app.models.attempt import Attempt, AttemptStatus
+from app.models.attempt import Attempt
 from app.models.user import User
-from app.socket_manager import get_io
+from app.socket_manager import get_io, notify_termination
 
 
 async def get_active_sessions(exam_id: str) -> dict:
     sessions_db = await Attempt.rows(
         "exam_id = %s AND status = 'in_progress'", (exam_id,)
     )
+    students = await User.student_summaries([s.student_id for s in sessions_db])
     out = []
     for s in sessions_db:
         d = s.to_dict()
-        try:
-            u = await User.get(str(s.student_id))
-            if u:
-                d["student"] = {
-                    "id": str(u.id),
-                    "name": u.name,
-                    "email": u.email,
-                    "rollNumber": u.roll_number,
-                }
-        except Exception:
-            pass
+        if s.student_id in students:
+            d["student"] = students[s.student_id]
         out.append(d)
     return {"success": True, "data": out}
 
@@ -46,18 +38,12 @@ async def get_flags(exam_id: str) -> dict:
         where += " AND exam_id = %s"
         params = (exam_id,)
     attempts = await Attempt.rows(where, params)
-    user_cache: dict[str, str] = {}
+    students = await User.student_summaries([a.student_id for a in attempts])
     flags = []
     for a in attempts:
         sid = str(a.student_id)
-        if sid not in user_cache:
-            try:
-                u = await User.get(sid)
-                user_cache[sid] = u.name if u else sid
-            except Exception:
-                user_cache[sid] = sid
         for f in a.to_dict().get("flags", []):
-            f["studentName"] = user_cache[sid]
+            f["studentName"] = students.get(sid, {}).get("name", sid)
             flags.append(f)
 
     flags.sort(key=lambda x: str(x.get("timestamp") or ""), reverse=True)
@@ -89,7 +75,7 @@ async def warn_student(student_id: str, exam_id: str, message: str = "") -> dict
             "severity": "high",
             "timestamp": datetime.now(UTC).isoformat(),
         },
-        room=f"student:{student_id}",
+        room=f"student:{exam_id}:{student_id}",
     )
     logger.warning(
         "Admin warned student",
@@ -101,10 +87,7 @@ async def warn_student(student_id: str, exam_id: str, message: str = "") -> dict
 
 
 @transactional
-async def terminate_student(student_id: str, exam_id: str, reason: str = "") -> dict:
-    io = get_io()
-    term_reason = reason or "Your exam has been terminated by the administrator."
-
+async def _terminate_attempt(student_id: str, exam_id: str) -> None:
     attempt = await Attempt.first(
         "exam_id = %s AND student_id = %s AND status = 'in_progress'",
         (exam_id, student_id),
@@ -112,14 +95,14 @@ async def terminate_student(student_id: str, exam_id: str, reason: str = "") -> 
     )
     if not attempt:
         raise HTTPException(404, "Active attempt not found")
-    attempt.status = AttemptStatus.disqualified
-    attempt.submitted_at = datetime.now(UTC)
+    attempt.disqualify()
     await attempt.save()
-    await io.emit(
-        "exam:terminated",
-        {"reason": term_reason, "timestamp": datetime.now(UTC).isoformat()},
-        room=f"student:{student_id}",
-    )
+
+
+async def terminate_student(student_id: str, exam_id: str, reason: str = "") -> dict:
+    term_reason = reason or "Your exam has been terminated by the administrator."
+    await _terminate_attempt(student_id, exam_id)
+    await notify_termination(exam_id, student_id, term_reason)
     logger.warning(
         "Admin terminated exam",
         student_id=student_id,

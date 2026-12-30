@@ -5,7 +5,7 @@ from slowapi.util import get_remote_address
 
 from app.config import get_settings
 from app.controllers import auth as ctrl
-from app.middleware.auth import get_current_user
+from app.middleware.auth import get_current_user, require_roles
 from app.schemas.auth import (
     ChangePasswordRequest,
     LoginRequest,
@@ -19,12 +19,11 @@ _auth_limiter = Limiter(key_func=get_remote_address)
 
 
 @router.post("/login")
-@_auth_limiter.limit(f"{_settings.rate_limit_auth_max}/15minutes")
 async def login(request: Request, body: LoginRequest):
-    return await ctrl.login(body)
+    return await ctrl.login(body, get_remote_address(request))
 
 
-@router.post("/register", status_code=201)
+@router.post("/register", status_code=201, dependencies=[Depends(require_roles("admin", "superadmin"))])
 @_auth_limiter.limit(f"{_settings.rate_limit_auth_max}/15minutes")
 async def register(request: Request, body: RegisterRequest):
     return await ctrl.register(body)

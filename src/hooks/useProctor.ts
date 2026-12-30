@@ -13,6 +13,7 @@ interface StudentSession {
 }
 
 interface UseProctorReturn {
+  connected: boolean;
   sessions:    Map<string, StudentSession>;
   recentFlags: Array<ProctoringFlag & { studentName: string }>;
   warnStudent: (studentId: string, message: string) => void;
@@ -22,23 +23,33 @@ interface UseProctorReturn {
 }
 
 export function useProctor(examId: string): UseProctorReturn {
+  const [connected, setConnected] = useState(false);
   const [sessions,    setSessions]    = useState<Map<string, StudentSession>>(new Map());
   const [recentFlags, setRecentFlags] = useState<Array<ProctoringFlag & { studentName: string }>>([]);
 
   useEffect(() => {
+    setSessions(new Map());
+    setRecentFlags([]);
+    setConnected(false);
     if (!examId) return;
     const socket = socketService.connect();
     const joinRoom = () => socketService.joinProctorRoom(examId);
     socket.on('connect', joinRoom);
+    const disconnected = () => {
+      setConnected(false);
+      setSessions(new Map());
+    };
+    socket.on('disconnect', disconnected);
     if (socket.connected) joinRoom();
 
     // Snapshot of all current students
     socketService.onSnapshot((snapshot) => {
+      setConnected(true);
       setSessions(prev => {
-        const next = new Map(prev);
+        const next = new Map<string, StudentSession>();
         Object.entries(snapshot).forEach(([sid, entry]) => {
           const raw = entry as ProctorStatus & { name?: string; lastSeen?: string };
-          const existing = next.get(sid);
+          const existing = prev.get(sid);
           const cleanStatus: ProctorStatus = {
             faceDetected: raw.faceDetected ?? 'ok',
             eyeContact: raw.eyeContact ?? 'ok',
@@ -71,12 +82,12 @@ export function useProctor(examId: string): UseProctorReturn {
       });
     });
 
-    socketService.onStudentJoin(({ studentId, name }) => {
+    socketService.onStudentJoin(({ studentId, name, status }) => {
       setSessions(prev => {
         const next = new Map(prev);
         next.set(studentId, {
           studentId, name,
-          status: { faceDetected:'ok', eyeContact:'ok', audioNormal:'ok', tabFocus:'ok', flagCount:0, integrityScore:100 },
+          status,
           joinedAt: new Date(), lastSeen: new Date(), flags: [], isActive: true,
         });
         return next;
@@ -113,12 +124,13 @@ export function useProctor(examId: string): UseProctorReturn {
       });
       setRecentFlags(prev => [
         { ...(flag as ProctoringFlag), studentName: name },
-        ...prev.slice(0, 49),
+        ...prev,
       ]);
     });
 
     return () => {
       socket.off('connect', joinRoom);
+      socket.off('disconnect', disconnected);
       socketService.disconnect();
       socketService.off('proctor:snapshot');
       socketService.off('proctor:student_join');
@@ -143,7 +155,7 @@ export function useProctor(examId: string): UseProctorReturn {
   }, [examId]);
 
   const totalActive  = Array.from(sessions.values()).filter(s => s.isActive).length;
-  const totalFlagged = Array.from(sessions.values()).filter(s => s.flags.length > 0).length;
+  const totalFlagged = Array.from(sessions.values()).filter(s => s.isActive && (s.status.flagCount > 0 || s.flags.length > 0)).length;
 
-  return { sessions, recentFlags, warnStudent, terminate, totalActive, totalFlagged };
+  return { connected, sessions, recentFlags, warnStudent, terminate, totalActive, totalFlagged };
 }

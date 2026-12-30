@@ -42,6 +42,9 @@ class TestExamAIFastAPI(unittest.TestCase):
         environment = patch.dict(
             os.environ,
             {
+                "RATE_LIMIT_AUTH_MAX": "100",
+                "BREVO_API_KEY": "", "SMTP_HOST": "",
+                "SMS_WEBHOOK_URL": "",
                 "DATABASE_URL": make_conninfo(dsn, options=f"-c search_path={schema}"),
                 "JWT_SECRET": uuid4().hex,
                 "JWT_REFRESH_SECRET": uuid4().hex,
@@ -58,8 +61,12 @@ class TestExamAIFastAPI(unittest.TestCase):
         import main
 
         cls.client = cls.enterClassContext(TestClient(main.socket_app))
+        admin = cls.client.post("/api/auth/login", json={
+            "email": "admin@examai.in", "password": "Admin@123", "role": "admin",
+        }).raise_for_status().json()["data"]
+        cls.staff_headers = {"Authorization": "Bearer " + admin["token"]}
         response = cls.client.post(
-            "/api/auth/register",
+            "/api/auth/register", headers=cls.staff_headers,
             json={
                 "name": "Test Student",
                 "email": "gurdeep@examai.in",
@@ -78,9 +85,55 @@ class TestExamAIFastAPI(unittest.TestCase):
         self.assertTrue(body["success"])
         return body["data"]
 
+    def test_shared_network_login_limits(self):
+        from unittest.mock import patch
+        from app.config import get_settings
+        from app.middleware.login_limits import LoginLimits
+
+        settings = get_settings().model_copy(update={
+            "rate_limit_auth_max": 1,
+            "rate_limit_student_ip_max": 4,
+        })
+        password = uuid4().hex
+        first = {"email": "school1@example.org", "password": password, "role": "student"}
+        second = {**first, "email": "school2@example.org"}
+        for i, student in enumerate((first, second)):
+            self.client.post("/api/auth/register", headers=self.staff_headers, json={
+                **student, "name": f"Class member {i}", "rollNumber": f"CLASS-{i}",
+            }).raise_for_status()
+
+        with patch("app.controllers.auth.login_limits", LoginLimits(settings)):
+            self.client.post("/api/auth/login", json=first).raise_for_status()
+            limited = self.client.post("/api/auth/login", json={**first, "email": "CLASS-0"})
+            self.assertEqual(limited.status_code, 429)
+            self.assertEqual(limited.json()["code"], "RATE_LIMITED")
+            self.assertGreater(int(limited.headers["retry-after"]), 0)
+            self.client.post("/api/auth/login", json=second).raise_for_status()
+            self._login("admin@examai.in", "Admin@123", "admin")
+
+    def test_login_network_budgets(self):
+        from fastapi import HTTPException
+        from app.config import get_settings
+        from app.middleware.login_limits import LoginLimits
+
+        quotas = LoginLimits(get_settings().model_copy(update={
+            "rate_limit_student_failures_per_minute": 1, "rate_limit_student_ip_max": 2,
+        }))
+        quotas.record_failure("school")
+        with self.assertRaises(HTTPException) as blocked:
+            quotas.check_network("school", student=True)
+        self.assertEqual(blocked.exception.status_code, 429)
+        quotas.check_network("school", student=False)
+        for _ in range(2):
+            quotas.check_network("other", student=True)
+        with self.assertRaises(HTTPException) as blocked:
+            quotas.check_network("other", student=True)
+        self.assertEqual(blocked.exception.status_code, 429)
+
     def test_health_and_camel_case_error_shape(self) -> None:
         res = self.client.get("/api/health")
         self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.headers.get('Permissions-Policy'), 'display-capture=()')
         self.assertEqual(res.json()["status"], "ok")
 
         bad = self.client.post(
@@ -96,6 +149,38 @@ class TestExamAIFastAPI(unittest.TestCase):
         self.assertFalse(err_json["success"])
         self.assertEqual(err_json["code"], "INVALID_CREDENTIALS")
         self.assertIn("message", err_json)
+
+    def test_selected_students_exam(self):
+        headers = self.staff_headers
+        registered = self.client.post("/api/auth/register", headers=headers, json={
+            "name": "Roster Student", "email": "roster@example.org", "password": "Roster123",
+        }).raise_for_status().json()["data"]["user"]
+        uid = registered["id"]
+        students = self.client.get("/api/users/roster", headers=headers).raise_for_status().json()["data"]
+        self.assertIn(uid, [s["id"] for s in students])
+        exam = {"title": "Restricted Exam", "subject": "Science", "grade": "12",
+                "scheduledAt": "2020-01-01T00:00:00Z", "duration": 15, "passingMarks": 50,
+                "questions": [{"text": "Which is first?", "options": [
+                    {"text": x, "isCorrect": x == "A"} for x in "ABCD"]}]}
+        for invalid in (["missing"], [uid, uid]):
+            self.assertEqual(self.client.post("/api/exams", headers=headers,
+                             json=dict(exam, allowedStudents=invalid)).status_code, 400)
+        eid = self.client.post("/api/exams", headers=headers, json=dict(
+            exam, allowedStudents=[uid])).raise_for_status().json()["data"]["id"]
+        url = "/api/exams/" + eid
+        self.client.patch(url + "/publish", headers=headers).raise_for_status()
+        for email, pwd, allowed in [("roster@example.org", "Roster123", True),
+                                    ("gurdeep@examai.in", "Student@123", False)]:
+            student = {"Authorization": "Bearer " + self._login(email, pwd, "student")["token"]}
+            self.assertEqual(self.client.get("/api/users/roster", headers=student).status_code, 403)
+            rows = self.client.get("/api/exams?limit=100", headers=student).json()["data"]["data"]
+            self.assertEqual(eid in [r["id"] for r in rows], allowed)
+            view = self.client.get(url + "/student", headers=student)
+            self.assertEqual(view.status_code, 200 if allowed else 403)
+            if allowed:
+                self.assertNotIn("allowedStudents", view.json()["data"])
+            start = self.client.post("/api/attempts", headers=student, json={"examId": eid})
+            self.assertEqual(start.status_code, 201 if allowed else 403)
 
     def test_admin_create_publish_and_student_attempt_flow(self) -> None:
         admin_auth = self._login("admin@examai.in", "Admin@123", "admin")
@@ -282,6 +367,18 @@ class TestExamAIFastAPI(unittest.TestCase):
             starts = [executor.submit(start) for _ in range(2)]
             attempt_id, resumed_id = [future.result() for future in starts]
             self.assertEqual(attempt_id, resumed_id)
+            answer_url = f"/api/attempts/{attempt_id}/answer"
+            first, second = exam["questions"][:2]
+            mismatch = self.client.patch(
+                answer_url,
+                headers=headers,
+                json={"questionId": first["id"], "selectedOptionId": second["options"][0]["id"]},
+            )
+            self.assertEqual(mismatch.status_code, 422)
+            self.client.patch(
+                answer_url, headers=headers,
+                json={"questionId": first["id"], "selectedOptionId": None},
+            ).raise_for_status()
             futures = [
                 executor.submit(
                     self.client.patch,
@@ -332,6 +429,276 @@ class TestExamAIFastAPI(unittest.TestCase):
             401,
         )
 
+    def test_user_management_proctor_and_results(self):
+        admin = self._login("admin@examai.in", "Admin@123", "admin")
+        headers = {"Authorization": f"Bearer {admin['token']}"}
+        student = self.client.post("/api/auth/register", headers=self.staff_headers, json={
+            "name": "Proctor Student", "email": "proctor@example.org", "password": "Student@123",
+        }).json()["data"]
+        student = self._login("proctor@example.org", "Student@123", "student")
+        student_headers = {"Authorization": f"Bearer {student['token']}"}
+        uid = student["user"]["id"]
+        self.client.patch("/api/auth/change-password", headers=student_headers, json={
+            "currentPassword": "Student@123", "newPassword": "Replacement123",
+        }).raise_for_status()
+        student = self._login("proctor@example.org", "Replacement123", "student")
+        refreshed = self.client.post("/api/auth/refresh", json={
+            "refreshToken": student["refreshToken"],
+        }).json()["data"]
+        self.assertEqual(refreshed["user"]["email"], "proctor@example.org")
+        student_headers = {"Authorization": f"Bearer {student['token']}"}
+        for path in ("/auth/me", "/users/" + uid):
+            self.client.get("/api" + path, headers=student_headers).raise_for_status()
+        for path in ("/users/stats", "/users?search=Proctor", "/exams/stats"):
+            self.client.get("/api" + path, headers=headers).raise_for_status()
+        self.assertEqual(self.client.get("/api/settings", headers=student_headers).status_code, 403)
+        policy = self.client.get("/api/settings", headers=headers).json()["data"]
+        self.assertEqual(policy["delivery"], {"email": False, "sms": False})
+        self.assertIn("SMTP_HOST", policy["deliveryIssues"]["email"])
+        self.assertIn("SMS_WEBHOOK_URL", policy["deliveryIssues"]["sms"])
+        self.assertEqual(policy["deliveryQueue"], {})
+        self.addCleanup(self.client.put, "/api/settings", json=policy, headers=headers)
+        self.client.put("/api/settings", headers=headers, json={
+            "institutionName": "", "maxExamDuration": 30, "proctor": {"audioMonitoring": False},
+        }).raise_for_status()
+        payload = dict(title="Proctor sitting", subject="Math", grade="12", duration=31,
+                       passingMarks=50, scheduledAt="2099-01-01T00:00:00Z")
+        self.assertEqual(self.client.post("/api/exams", headers=headers, json=payload).status_code, 400)
+        payload["duration"] = 10
+        settings = self.client.put("/api/settings", headers=headers, json={
+            "proctor": {"eyeTracking": False},
+        }).json()["data"]
+        self.assertFalse(settings["proctor"]["audioMonitoring"])
+        exam = self.client.post("/api/exams", headers=headers, json=payload).json()["data"]
+        self.assertFalse(exam["proctorSettings"]["audioMonitoring"])
+        eid = exam["id"]
+        url = "/api/exams/" + eid
+        changed = self.client.put(url, headers=headers, json={
+            "proctorSettings": {"allowedFaces": 2},
+        }).json()["data"]
+        self.assertFalse(changed["proctorSettings"]["audioMonitoring"])
+        self.assertEqual(changed["proctorSettings"]["allowedFaces"], 2)
+        q = {"text": "Choose one", "options": [{"text": str(i), "isCorrect": i == 0} for i in range(4)]}
+        question = self.client.post(url + "/questions", headers=headers, json=q).json()["data"]
+        self.client.put(url + "/questions/" + question["id"], json=q, headers=headers).raise_for_status()
+        self.client.patch(url + "/status", json={"status": "live"}, headers=headers).raise_for_status()
+        attempt = self.client.post("/api/attempts", json={"examId": eid}, headers=student_headers).json()["data"]
+        from app.socket_manager import _persist_flag
+        flag = self.client.portal.call(_persist_flag, eid, attempt["id"], uid, {"type": "tab_switch"})
+        for suffix in ("sessions", "flags"):
+            data = self.client.get(f"/api/proctor/exam/{eid}/{suffix}", headers=headers).json()["data"]
+            self.assertEqual(len(data), 1)
+        self.client.patch("/api/proctor/flags/" + flag["id"] + "/resolve", headers=headers).raise_for_status()
+        self.client.post("/api/proctor/terminate", headers=headers, json={"examId": eid, "studentId": uid}).raise_for_status()
+        ranked = self.client.get("/api/results/exam/" + eid, headers=headers).json()["data"]
+        self.assertEqual(ranked[0]["status"], "disqualified")
+        self.assertIs(ranked[0]["passed"], False)
+        self.assertIsNone(ranked[0]["rank"])
+        self.client.put("/api/users/" + uid, headers=headers, json={"isActive": False}).raise_for_status()
+        self.assertEqual(self.client.get("/api/auth/me", headers=student_headers).status_code, 401)
+
+    def test_auto_disqualification_overrides_passing_score(self):
+        from app.socket_manager import _persist_flag
+
+        admin = self._login("admin@examai.in", "Admin@123", "admin")
+        student = self._login("gurdeep@examai.in", "Student@123", "student")
+        headers = {"Authorization": f"Bearer {admin['token']}"}
+        student_headers = {"Authorization": f"Bearer {student['token']}"}
+        exam = self.client.post("/api/exams", headers=headers, json={
+            "title": "Automatic termination", "subject": "Math", "grade": "12",
+            "duration": 15, "passingMarks": 50, "scheduledAt": "2099-01-01T00:00:00Z",
+            "proctorSettings": {"autoDisqualifyOnFlags": 2},
+            "questions": [{"text": "Choose zero", "options": [
+                {"text": str(i), "isCorrect": i == 0} for i in range(4)
+            ]}],
+        }).json()["data"]
+        eid = exam["id"]
+        self.client.patch(f"/api/exams/{eid}/status", headers=headers, json={"status": "live"}).raise_for_status()
+        attempt = self.client.post("/api/attempts", json={"examId": eid}, headers=student_headers).json()["data"]
+        aid = attempt["id"]
+        question = exam["questions"][0]
+        self.client.patch(f"/api/attempts/{aid}/answer", headers=student_headers, json={
+            "questionId": question["id"], "selectedOptionId": question["options"][0]["id"],
+        }).raise_for_status()
+        for expected in ("in_progress", "disqualified"):
+            self.client.portal.call(_persist_flag, eid, aid, student["user"]["id"], {"type": "tab_switch"})
+            attempts = self.client.get(f"/api/attempts/exam/{eid}", headers=headers).json()["data"]
+            self.assertEqual(attempts[0]["status"], expected)
+        result = self.client.post(f"/api/attempts/{aid}/submit", headers=student_headers).json()["data"]
+        self.assertEqual(result["status"], "disqualified")
+        self.assertEqual(result["percentage"], 100)
+        self.assertIs(result["passed"], False)
+        stats = self.client.get(f"/api/results/exam/{eid}/stats", headers=headers).json()["data"]
+        self.assertEqual(stats["passRate"], 0)
+        self.assertEqual(stats["attempted"], 0)
+        self.assertEqual(stats["disqualified"], 1)
+        self.assertEqual(stats["highestScore"], 0)
+
+    def test_delete_unused_student(self):
+        from app.models.user import User, UserRole
+
+        owner = User(name="Test Owner", email="owner@example.org", role=UserRole.superadmin, password="OwnerTest123")
+        owner.hash_password()
+        self.client.portal.call(owner.insert)
+        auth = self._login(owner.email, "OwnerTest123", "superadmin")
+        headers = {"Authorization": f"Bearer {auth['token']}"}
+        student = self.client.post("/api/auth/register", headers=self.staff_headers, json={
+            "name": "Unused Student", "email": "unused@example.org", "password": "Student@123",
+        }).json()["data"]
+        url = "/api/users/" + student["user"]["id"]
+        self.client.delete(url, headers=headers).raise_for_status()
+        self.assertEqual(self.client.get(url, headers=headers).status_code, 404)
+
+    def test_practice_and_daily_challenge_do_not_create_exam_attempts(self):
+        student = self._login("gurdeep@examai.in", "Student@123", "student")
+        headers = {"Authorization": f"Bearer {student['token']}"}
+        before = self.client.get("/api/attempts/me", headers=headers).json()["data"]
+        for mode, size in (("practice", 5), ("daily", 3)):
+            url = f"/api/practice/start/{mode}"
+            quiz = self.client.post(url, headers=headers).json()["data"]
+            self.assertEqual(len(quiz["questions"]), size)
+            self.assertNotIn("correct", quiz["questions"][0])
+            submit_url = "/api/practice/" + quiz["id"] + "/submit"
+            response = self.client.post(submit_url, headers=headers, json={"answers": [0] * size})
+            response.raise_for_status()
+            graded = response.json()["data"]
+            self.assertEqual(graded["score"], sum(q["correct"] == 0 for q in graded["questions"]))
+            retry = self.client.post(submit_url, headers=headers, json={"answers": [1] * size})
+            self.assertEqual(retry.json()["data"], graded)
+            reopened = self.client.post(url, headers=headers).json()["data"]
+            if mode == "daily":
+                self.assertEqual(reopened, graded)
+                self.assertEqual(graded["streak"], 1)
+            else:
+                self.assertNotEqual(reopened["id"], quiz["id"])
+        after = self.client.get("/api/attempts/me", headers=headers).json()["data"]
+        self.assertEqual(before, after)
+
+    def test_fractional_scores_are_counted_once(self):
+        from app.controllers.results import _build_stats
+
+        scores = [0, 40, 40.01, 59.99, 60, 69.99, 70, 79.99, 80, 89.99, 90, 100]
+        stats = _build_stats([{"percentage": s} for s in scores], None)["data"]
+        self.assertEqual([row["count"] for row in stats["distribution"]], [2] * 6)
+
+    def test_verified_contacts_and_recovery(self):
+        import re
+        from unittest.mock import patch
+        from app import notifications
+
+        self.enterContext(patch.object(notifications, "transport_ready", return_value=True))
+        email = self.enterContext(patch.object(notifications, "send_email"))
+        sms = self.enterContext(patch.object(notifications, "send_sms"))
+
+        def issue(purpose, contact):
+            response = self.client.post("/api/auth/code/request", json={
+                "destination": contact, "purpose": purpose,
+            }).raise_for_status().json()["data"]
+            msg = sms.call_args.args[1] if contact.startswith("+") else email.call_args.args[0]
+            self.assertEqual(response["expiresIn"], 300)
+            self.assertEqual(response["resendAfter"], 60)
+            return {"challengeId": response["challengeId"], "code": re.search(r"[0-9]{6}", msg)[0]}
+
+        def confirm(body):
+            return self.client.post("/api/auth/code/confirm", json=body)
+
+        for i, contact in enumerate(["newstudent@example.org", "+15550101991"]):
+            registration = issue("register", contact)
+            account = confirm(dict(registration, name="New Student", password="SamplePass1",
+                                    institution="QA School", rollNumber=f"QA-{i}")).raise_for_status().json()["data"]
+            self.assertEqual(account["user"]["role"], "student")
+            self.assertEqual(account["user"]["phone" if i else "email"], contact)
+            self.assertEqual(account["user"]["institution"], "QA School")
+            self.assertEqual(confirm(registration).status_code, 400)
+            self._login(contact, "SamplePass1", "student")
+            login = issue("login", contact)
+            self.assertEqual(confirm(login).raise_for_status().json()["data"]["user"]["id"], account["user"]["id"])
+            reset = issue("reset", contact)
+            self.assertTrue(confirm(dict(reset, password="NewPass123")).raise_for_status().json()["data"]["reset"])
+            self.assertEqual(self.client.get("/api/auth/me", headers={
+                "Authorization": "Bearer " + account["token"],
+            }).status_code, 401)
+            self._login(contact, "NewPass123", "student")
+
+    def test_code_limits_and_expiry(self):
+        import re
+        from unittest.mock import patch
+        from app import notifications
+        self.enterContext(patch.object(notifications, "transport_ready", return_value=True))
+        email = self.enterContext(patch.object(notifications, "send_email"))
+        url = "/api/auth/code/request"
+        body = {"destination": "limits@example.org", "purpose": "register"}
+        first = self.client.post(url, json=body).raise_for_status().json()["data"]
+        self.assertEqual(self.client.post(url, json=body).status_code, 429)
+        valid = re.search(r"[0-9]{6}", email.call_args.args[0])[0]
+        payload = {"challengeId": first["challengeId"], "name": "Example Student", "password": "SamplePass1",
+                   "code": "000000" if valid != "000000" else "000001"}
+        for _ in range(5):
+            self.assertEqual(self.client.post("/api/auth/code/confirm", json=payload).status_code, 400)
+        payload["code"] = valid
+        self.assertEqual(self.client.post("/api/auth/code/confirm", json=payload).status_code, 400)
+        with psycopg.connect(self.test_dsn) as db:
+            db.execute("UPDATE login_codes SET issued_at=now()-interval '1 minute' WHERE id=%s", (first["challengeId"],))
+        second = self.client.post(url, json=body).raise_for_status().json()["data"]
+        self.assertNotEqual(first["challengeId"], second["challengeId"])
+        with psycopg.connect(self.test_dsn) as db:
+            db.execute("UPDATE login_codes SET expires_at=now() WHERE id=%s", (second["challengeId"],))
+        payload.update(challengeId=second["challengeId"], code=re.search(r"[0-9]{6}", email.call_args.args[0])[0])
+        self.assertEqual(self.client.post("/api/auth/code/confirm", json=payload).status_code, 400)
+
+    def test_staff_email_and_authenticator(self):
+        import pyotp
+        import re
+        import time
+        from unittest.mock import patch
+        from app import notifications
+        from app.models.user import User, UserRole
+
+        self.enterContext(patch.object(notifications, "transport_ready", return_value=True))
+        send = self.enterContext(patch.object(notifications, "send_email"))
+        owner = User(name="QA Owner", email="qa-owner@example.org", password="DemoPass11", role=UserRole.superadmin)
+        owner.hash_password()
+        self.client.portal.call(owner.insert)
+        account = self._login(owner.email, "DemoPass11", "admin")
+        headers = {"Authorization": "Bearer " + account["token"]}
+        request = {"email": "invited@example.org", "purpose": "invite", "password": "DemoPass11"}
+        challenge = self.client.post("/api/auth/admin/email", headers=headers, json=request).raise_for_status().json()["data"]
+        self.assertIn(challenge["challengeId"], send.call_args.args[0])
+        invited = self.client.post("/api/auth/code/confirm", json={
+            "name": "Invited Staff", "password": "SamplePass1", "challengeId": challenge["challengeId"],
+            "code": re.search(r"[0-9]{6}", send.call_args.args[0])[0],
+        }).raise_for_status().json()["data"]
+        self.assertEqual(invited["user"]["role"], "admin")
+        staff = {"Authorization": "Bearer " + invited["token"]}
+        recipients = "/api/auth/admin/recipients"
+        self.assertEqual(self.client.put(recipients, headers=staff, json={"ids": []}).status_code, 403)
+        self.client.put(recipients, headers=headers, json={"ids": [invited["user"]["id"]]}).raise_for_status()
+        rows = self.client.get("/api/auth/admin/accounts", headers=headers).json()["data"]["accounts"]
+        self.assertEqual([r["email"] for r in rows if r["selected"]], ["invited@example.org"])
+        self.client.put(recipients, headers=headers, json={"ids": []}).raise_for_status()
+        request.update(purpose="email", email="changed@example.org", password="SamplePass1")
+        challenge = self.client.post("/api/auth/admin/email", headers=staff, json=request).raise_for_status().json()["data"]
+        updated = self.client.post("/api/auth/admin/email/confirm", headers=staff, json={
+            "challengeId": challenge["challengeId"], "code": re.search(r"[0-9]{6}", send.call_args.args[0])[0],
+        }).raise_for_status().json()["data"]
+        self.assertEqual(updated["user"]["email"], "changed@example.org")
+        path = "/api/auth/authenticator"
+        setup = self.client.post(path, headers=headers, json={
+            "action": "setup", "password": "DemoPass11",
+        }).raise_for_status().json()["data"]
+        self.assertTrue(setup["qr"].startswith("data:image/svg+xml;base64,"))
+        generator = pyotp.TOTP(setup["secret"])
+        now = int(time.time())
+        activated = self.client.post(path, headers=headers, json={
+            "action": "enable", "password": "DemoPass11", "code": generator.at(now),
+        }).raise_for_status().json()["data"]
+        self.assertTrue(activated["user"]["authenticatorEnabled"])
+        login = {"email": owner.email, "password": "DemoPass11", "role": "admin"}
+        self.assertEqual(self.client.post("/api/auth/login", json=login).json()["code"], "MFA_REQUIRED")
+        login["authenticatorCode"] = generator.at(now + 30)
+        self.client.post("/api/auth/login", json=login).raise_for_status()
+        self.assertEqual(self.client.post("/api/auth/login", json=login).json()["code"], "MFA_INVALID")
+
     def test_invalid_answer_key_cannot_be_published(self):
         admin = self._login("admin@examai.in", "Admin@123", "admin")
         headers = {"Authorization": f"Bearer {admin['token']}"}
@@ -363,6 +730,12 @@ class TestExamAIFastAPI(unittest.TestCase):
         self.assertEqual(
             self.client.get(url, headers=headers).json()["data"]["status"], "draft"
         )
+        question_url = url + "/questions/" + draft.json()["data"]["questions"][0]["id"]
+        self.client.delete(question_url, headers=headers).raise_for_status()
+        self.assertEqual(self.client.get(url, headers=headers).json()["data"]["questions"], [])
+        self.assertEqual(self.client.delete(question_url, headers=headers).status_code, 404)
+        self.client.delete(url, headers=headers).raise_for_status()
+        self.assertEqual(self.client.get(url, headers=headers).status_code, 404)
 
 
 if __name__ == "__main__":

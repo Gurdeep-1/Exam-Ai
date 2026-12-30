@@ -85,6 +85,12 @@ class Attempt(Record):
 
     table = "attempts"
 
+    def disqualify(self) -> None:
+        """Preserve any raw marks, but never award a pass on termination."""
+        self.status = AttemptStatus.disqualified
+        self.passed = False
+        self.updated_at = self.submitted_at = datetime.now(UTC)
+
     def compute_grade(self, exam: Any, auto_submitted: bool = False) -> None:
         """Grade the attempt using the exam's questions and correct answers."""
         if not exam or not exam.questions:
@@ -99,11 +105,9 @@ class Attempt(Record):
         score = 0.0
         total_marks = sum(q.marks for q in exam.questions)
 
+        questions = {str(q.id): q for q in exam.questions}
         for answer in self.answers:
-            question = next(
-                (q for q in exam.questions if str(q.id) == str(answer.question_id)),
-                None,
-            )
+            question = questions.get(str(answer.question_id))
             if not question or not answer.selected_option_id:
                 continue
             correct = next((o for o in question.options if o.is_correct), None)
@@ -159,7 +163,8 @@ class Attempt(Record):
             "score": self.score,
             "percentage": self.percentage,
             "grade": self.grade,
-            "passed": self.passed,
+            # Older rows can still hold the raw grade's pass value.
+            "passed": False if self.status == AttemptStatus.disqualified else self.passed,
             "ipAddress": self.ip_address,
             "browserInfo": self.browser_info,
             "createdAt": iso(self.created_at),

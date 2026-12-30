@@ -50,6 +50,7 @@ class ProctorSettings(BaseModel):
     tab_switch_detection: bool = True
     audio_monitoring: bool = True
     copy_paste_blocking: bool = True
+    screenshot_block: bool = False
     auto_disqualify_on_flags: int = 0
     allowed_faces: int = 1
 
@@ -78,6 +79,7 @@ def _serialize_proctor_settings(ps: ProctorSettings) -> dict:
         "tabSwitchDetection": ps.tab_switch_detection,
         "audioMonitoring": ps.audio_monitoring,
         "copyPasteBlocking": ps.copy_paste_blocking,
+        "screenshotBlock": ps.screenshot_block,
         "autoDisqualifyOnFlags": ps.auto_disqualify_on_flags,
         "allowedFaces": ps.allowed_faces,
     }
@@ -122,6 +124,7 @@ class Exam(Record):
     def to_student_view(self) -> dict:
         """Strip correct-answer flags for students and serialize to camelCase."""
         d = self.to_dict()
+        d.pop("allowedStudents", None)
         d["questions"] = [_serialize_question(q, include_answers=False) for q in self.questions]
         return d
 

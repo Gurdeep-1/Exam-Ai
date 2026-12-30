@@ -4,26 +4,28 @@ import type { ProctorStatus, ProctoringFlag } from '../types';
 
 let socket: Socket | null = null;
 
+export function openSocket(): Socket {
+  const client = io(import.meta.env.VITE_BACKEND_URL || window.location.origin, {
+    auth: (cb) => cb({ token: tokenStorage.get()?.token }),
+    transports: ['websocket', 'polling'],
+    reconnection: true,
+    reconnectionAttempts: Infinity,
+    reconnectionDelay: 1000,
+  });
+
+  const debug = (import.meta as { env?: { DEV?: boolean } }).env?.DEV ?? false;
+  client.on('connect', () => debug && console.info('[Socket] Connected'));
+  client.on('disconnect', (reason) => {
+    if (reason === 'io server disconnect' && tokenStorage.get()) client.connect();
+  });
+  client.on('connect_error', (e) => console.error('[Socket] Error:', e.message));
+
+  return client;
+}
+
 export const socketService = {
   connect(): Socket {
-    if (socket) return socket;
-
-
-    socket = io(import.meta.env.VITE_BACKEND_URL || window.location.origin, {
-      auth:          cb => cb({ token: tokenStorage.get()?.token }),
-      transports:    ['websocket', 'polling'],
-      reconnection:  true,
-      reconnectionAttempts: 5,
-      reconnectionDelay:    1000,
-    });
-
-    const debug = (import.meta as { env?: { DEV?: boolean } }).env?.DEV ?? false;
-    socket.on('connect',       () => debug && console.info('[Socket] Connected'));
-    socket.on('disconnect', reason => {
-      if (reason === 'io server disconnect' && tokenStorage.get()) socket?.connect();
-    });
-    socket.on('connect_error', (e) => console.error('[Socket] Error:', e.message));
-
+    socket ??= openSocket();
     return socket;
   },
 
@@ -33,8 +35,8 @@ export const socketService = {
   },
 
   // ── Student ──────────────────────────────────
-  joinExam(examId: string, attemptId: string): void {
-    socket?.emit('exam:join', { examId, attemptId });
+  joinExam(examId: string, attemptId: string, status: ProctorStatus): void {
+    socket?.emit('exam:join', { examId, attemptId, status });
   },
 
   sendHeartbeat(attemptId: string, status: ProctorStatus): void {
@@ -74,7 +76,7 @@ export const socketService = {
     socket?.on('proctor:update', cb);
   },
 
-  onStudentJoin(cb: (data: { studentId: string; name: string }) => void): void {
+  onStudentJoin(cb: (data: { studentId: string; name: string; status: ProctorStatus }) => void): void {
     socket?.on('proctor:student_join', cb);
   },
 

@@ -39,3 +39,8 @@ starlette==1.11.2
 
 # ── Development / Hot-reload ──────────────────────────────
 watchfiles==1.3.0
+
+# Local authenticator app enrollment
+pyotp==2.9.0
+qrcode==8.2
+cryptography==51.0.1

@@ -5,7 +5,7 @@ getExamResults, getStudentResult, getClassStats
 
 from __future__ import annotations
 
-from typing import Dict, List
+from typing import List
 
 from fastapi import HTTPException
 
@@ -16,10 +16,10 @@ from app.models.user import User
 
 def _build_question_results(attempt_dict: dict, exam_dict: dict) -> List[dict]:
     results = []
-    answers = attempt_dict.get("answers", [])
+    answers = {str(a["questionId"]): a for a in attempt_dict.get("answers", [])}
     for q in exam_dict.get("questions", []):
         qid = str(q.get("id"))
-        answer = next((a for a in answers if str(a.get("questionId")) == qid), None)
+        answer = answers.get(qid)
         options = q.get("options", [])
         correct = next((o for o in options if o.get("isCorrect")), None)
         chosen = None
@@ -67,6 +67,10 @@ def _build_question_analysis(
     if not exam_dict:
         return []
     analysis = []
+    selections = [
+        {str(x["questionId"]): x.get("selectedOptionId") for x in a.get("answers", [])}
+        for a in attempts
+    ]
     for q in exam_dict.get("questions", []):
         qid = str(q.get("id"))
         correct_opt = next(
@@ -76,12 +80,8 @@ def _build_question_analysis(
         correct_count = 0
         incorrect_count = 0
         skipped_count = 0
-        for a in attempts:
-            ans = next(
-                (x for x in a.get("answers", []) if str(x.get("questionId")) == qid),
-                None,
-            )
-            sel = ans.get("selectedOptionId") if ans else None
+        for answers in selections:
+            sel = answers.get(qid)
             if not sel:
                 skipped_count += 1
             elif correct_id and str(sel) == correct_id:
@@ -107,27 +107,15 @@ async def get_exam_results(exam_id: str) -> dict:
     attempts_db = await Attempt.rows(
         "exam_id = %s AND status IN ('submitted','auto_submitted','disqualified')",
         (exam_id,),
-        suffix="ORDER BY score DESC NULLS LAST, id",
+        suffix="ORDER BY (status = 'disqualified'), score DESC NULLS LAST, id",
     )
 
-    user_cache: Dict[str, dict] = {}
+    user_cache = await User.student_summaries([a.student_id for a in attempts_db])
     ranked = []
     for i, a in enumerate(attempts_db):
         d = a.to_dict()
         sid = d["studentId"]
-        if sid not in user_cache:
-            try:
-                u = await User.get(sid)
-                if u:
-                    user_cache[sid] = {
-                        "id": str(u.id),
-                        "name": u.name,
-                        "email": u.email,
-                        "rollNumber": u.roll_number,
-                    }
-            except Exception:
-                pass
-        ranked.append({**d, "student": user_cache.get(sid), "rank": i + 1})
+        ranked.append({**d, "student": user_cache.get(sid), "rank": None if d["status"] == "disqualified" else i + 1})
     return {"success": True, "data": ranked}
 
 
@@ -151,7 +139,7 @@ async def get_student_result(attempt_id: str, current_user: dict) -> dict:
 
     exam_dict = exam_db.to_dict() if exam_db else None
     question_results = (
-        _build_question_results(attempt_dict, exam_dict) if exam_dict else []
+        _build_question_results(attempt_dict, exam_dict) if exam_dict and attempt_dict["status"] != "disqualified" else []
     )
     exam_meta = exam_db.to_student_view() if exam_db else None
 
@@ -179,49 +167,52 @@ async def get_class_stats(exam_id: str) -> dict:
 
 
 def _build_stats(attempts: List[dict], exam_dict: dict | None) -> dict:
+    total = len(attempts)
+    flagged_count = sum(1 for a in attempts if a.get("flags"))
+    attempts = [a for a in attempts if a.get("status") != "disqualified"]
     n = len(attempts)
     scores = [a.get("percentage") or 0 for a in attempts]
     passed = sum(1 for a in attempts if a.get("passed"))
-    flagged_count = sum(1 for a in attempts if a.get("flags"))
     distribution = [
         {"range": "0–40%", "label": "Fail", "count": sum(1 for s in scores if s <= 40)},
         {
             "range": "41–59%",
             "label": "D",
-            "count": sum(1 for s in scores if 40 < s <= 59),
+            "count": sum(1 for s in scores if 40 < s < 60),
         },
         {
             "range": "60–69%",
             "label": "C",
-            "count": sum(1 for s in scores if 60 <= s <= 69),
+            "count": sum(1 for s in scores if 60 <= s < 70),
         },
         {
             "range": "70–79%",
             "label": "B",
-            "count": sum(1 for s in scores if 70 <= s <= 79),
+            "count": sum(1 for s in scores if 70 <= s < 80),
         },
         {
             "range": "80–89%",
             "label": "A",
-            "count": sum(1 for s in scores if 80 <= s <= 89),
+            "count": sum(1 for s in scores if 80 <= s < 90),
         },
         {"range": "90–100%", "label": "A+", "count": sum(1 for s in scores if s >= 90)},
     ]
     for d in distribution:
-        d["percentage"] = round((d["count"] / n) * 100)
+        d["percentage"] = round((d["count"] / max(1, n)) * 100)
 
     return {
         "success": True,
         "data": {
-            "totalStudents": n,
+            "totalStudents": total,
+            "disqualified": total - n,
             "attempted": n,
             "passed": passed,
             "failed": n - passed,
-            "avgScore": round(sum(a.get("score") or 0 for a in attempts) / n, 1),
-            "avgPercentage": round(sum(scores) / n),
-            "highestScore": max(scores),
-            "lowestScore": min(scores),
-            "passRate": round((passed / n) * 100),
+            "avgScore": round(sum(a.get("score") or 0 for a in attempts) / max(1, n), 1),
+            "avgPercentage": round(sum(scores) / max(1, n)),
+            "highestScore": max(scores, default=0),
+            "lowestScore": min(scores, default=0),
+            "passRate": round((passed / max(1, n)) * 100),
             "flaggedStudents": flagged_count,
             "distribution": distribution,
             "questionAnalysis": _build_question_analysis(attempts, exam_dict),

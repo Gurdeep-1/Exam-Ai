@@ -16,6 +16,7 @@ export interface PlatformSettingsData {
     smsAlerts: boolean;
     dashboardPush: boolean;
   };
+  delivery?: { email: boolean; sms: boolean };
   institutionName: string;
   defaultPassingMarks: number;
   maxExamDuration: number;

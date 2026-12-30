@@ -6,7 +6,9 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
 
+from pydantic import PositiveInt, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Locate .env two levels up from backend/ (project root)
@@ -27,6 +29,16 @@ class Settings(BaseSettings):
     port: int = 5001
     client_url: str = "http://localhost:3000"
 
+    @field_validator("client_url")
+    @classmethod
+    def frontend_origin(cls, value):
+        origin = value.strip().rstrip("/")
+        parsed = urlsplit(origin)
+        if (parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username is not None
+                or parsed.path or parsed.query or parsed.fragment or any(c.isspace() for c in origin)):
+            raise ValueError("Use the frontend origin without a path for CLIENT_URL")
+        return origin
+
     # ── Database ──────────────────────────────────────────
     database_url: str = "postgresql:///examai"
 
@@ -45,7 +57,29 @@ class Settings(BaseSettings):
     bcrypt_rounds: int = 12
     rate_limit_window_ms: int = 900_000
     rate_limit_max: int = 100
-    rate_limit_auth_max: int = 10
+    rate_limit_auth_max: PositiveInt = 10
+    rate_limit_student_ip_max: PositiveInt = 1500
+    rate_limit_student_failures_per_minute: PositiveInt = 60
+
+    brevo_api_key: str = ""
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    notification_email: str = ""
+    sms_webhook_url: str = ""
+    sms_webhook_token: str = ""
+    sms_to: str = ""
+
+    @field_validator("smtp_port", mode="before")
+    @classmethod
+    def parse_smtp_port(cls, value):
+        # A bad optional port disables mail without preventing exams from starting.
+        try:
+            return int(str(value).strip())
+        except ValueError:
+            return 0  # reported as SMTP_PORT by the delivery checker
 
     # ── Logging ───────────────────────────────────────────
     log_level: str = "info"

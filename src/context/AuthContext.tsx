@@ -51,6 +51,7 @@ function authReducer(state: typeof initialState, action: AuthAction): typeof ini
 
 // ── Context ────────────────────────────────────────────────
 type AuthContextValue = typeof initialState & {
+  finishLogin: (response: AuthResponse) => void;
   login:       (credentials: LoginCredentials) => Promise<void>;
   logout:      () => void;
   refreshToken:() => Promise<void>;
@@ -92,12 +93,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const userJson = sessionStorage.getItem('examai_user');
           const refreshToken = sessionStorage.getItem('examai_refresh');
           if (userJson && refreshToken) {
-            const user = JSON.parse(userJson);
             // Exchange refresh token for a fresh access token
             try {
               const resp = await authService.refresh(refreshToken);
               if (!mounted) return;
-              const auth = { user, token: resp.token, refreshToken: resp.refreshToken ?? refreshToken };
+              const auth = { ...resp, user: resp.user ?? JSON.parse(userJson) };
               tokenStorage.set(auth);
               dispatch({ type: 'LOGIN_SUCCESS', payload: auth });
               clearTimeout(timeout);
@@ -135,24 +135,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!payload?.exp) return;
     const expVal = typeof payload.exp === 'number' ? payload.exp : Number(payload.exp);
     if (Number.isNaN(expVal)) { logout(); return; }
-    const msUntilRefresh = expVal * 1000 - Date.now() - 5 * 60 * 1000;
-    if (msUntilRefresh <= 0) { logout(); return; }
+    const remaining = expVal * 1000 - Date.now();
+    const msUntilRefresh = Math.max(1000, remaining - Math.min(5 * 60 * 1000, remaining / 3));
     const timer = setTimeout(refreshToken, msUntilRefresh);
     return () => clearTimeout(timer);
   }, [state.token]);
+
+  const finishLogin = useCallback((response: AuthResponse) => {
+    tokenStorage.set(response);
+    dispatch({ type: 'LOGIN_SUCCESS', payload: response });
+  }, []);
 
   const login = useCallback(async (credentials: LoginCredentials) => {
     dispatch({ type: 'LOGIN_START' });
     try {
       const response = await authService.login(credentials);
-      tokenStorage.set(response);
-      dispatch({ type: 'LOGIN_SUCCESS', payload: response });
+      finishLogin(response);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Login failed';
       dispatch({ type: 'LOGIN_FAILURE', payload: msg });
       throw err;
     }
-  }, []);
+  }, [finishLogin]);
 
   const logout = useCallback(() => {
     authService.logout().catch(() => {});
@@ -186,7 +190,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [state.user]);
 
   return (
-    <AuthContext.Provider value={{ ...state, login, logout, refreshToken, updateUser, hasRole }}>
+    <AuthContext.Provider value={{ ...state, login, finishLogin, logout, refreshToken, updateUser, hasRole }}>
       {children}
     </AuthContext.Provider>
   );

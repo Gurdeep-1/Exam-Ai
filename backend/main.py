@@ -19,17 +19,20 @@ import datetime
 import re
 import time
 import uuid
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import socketio  # type: ignore[import-untyped]
 from app.config import get_settings
 from app.database import close_db, connect_db, connection, transactional
 from app.deadlines import monitor_deadlines
+from app.notifications import monitor_notifications
 from app.logger import logger
 from app.routers.attempts import router as attempts_router
 from app.routers.auth import router as auth_router
+from app.routers.identity import router as identity_router
 from app.routers.exams import router as exams_router
+from app.routers.practice import router as practice_router
 from app.routers.proctor import router as proctor_router
 from app.routers.results import router as results_router
 from app.routers.settings import router as settings_router
@@ -46,6 +49,8 @@ from psycopg_pool import PoolTimeout
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 settings = get_settings()
 
@@ -63,13 +68,13 @@ async def lifespan(app: FastAPI):
     try:
         await connect_db()
         await bootstrap()
-        worker = asyncio.create_task(monitor_deadlines())
+        workers = [asyncio.create_task(task()) for task in (monitor_deadlines, monitor_notifications)]
         try:
             yield
         finally:
-            worker.cancel()
-            with suppress(asyncio.CancelledError):
-                await worker
+            for worker in workers:
+                worker.cancel()
+            await asyncio.gather(*workers, return_exceptions=True)
     finally:
         await close_db()
 
@@ -97,7 +102,7 @@ async def bootstrap():
             name=settings.bootstrap_admin_name,
             email=settings.bootstrap_admin_email.lower(),
             password=settings.bootstrap_admin_password,
-            role=UserRole.admin,
+            role=UserRole.superadmin,
         )
         admin.hash_password()
         await admin.insert()
@@ -131,27 +136,49 @@ app.add_middleware(
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 
-@app.middleware("http")
-async def security_and_request_id(request: Request, call_next):
-    request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
-    start = time.time()
-    response = await call_next(request)
-    duration_ms = round((time.time() - start) * 1000, 2)
-    if request.url.path.startswith("/api/"):
-        response.headers["Cache-Control"] = "no-store"
-    response.headers["X-Request-ID"] = request_id
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["X-Frame-Options"] = "DENY"
-    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    logger.debug(
-        "HTTP",
-        method=request.method,
-        path=request.url.path,
-        status=response.status_code,
-        duration_ms=duration_ms,
-        request_id=request_id,
-    )
-    return response
+class ResponseHeaders:
+    """Set headers directly on the outgoing response, including streamed assets."""
+
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        request_id = Headers(scope=scope).get("X-Request-ID") or str(uuid.uuid4())
+        start = time.monotonic()
+        path = scope["path"]
+
+        async def send_response(message: Message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                if path.startswith("/api/"):
+                    headers["Cache-Control"] = "no-store"
+                elif message["status"] == 200 and re.fullmatch(
+                    r"/assets/[^/]+-[A-Za-z0-9_-]{8}\.(js|css)", path
+                ):
+                    # Only content-hashed Vite files can be reused across deployments.
+                    headers["Cache-Control"] = "public, max-age=31536000, immutable"
+                headers["X-Request-ID"] = request_id
+                headers["X-Content-Type-Options"] = "nosniff"
+                headers["X-Frame-Options"] = "DENY"
+                headers["Permissions-Policy"] = "display-capture=()"
+                headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+                logger.debug(
+                    "HTTP",
+                    method=scope["method"],
+                    path=path,
+                    status=message["status"],
+                    duration_ms=round((time.monotonic() - start) * 1000, 2),
+                    request_id=request_id,
+                )
+            await send(message)
+
+        await self.app(scope, receive, send_response)
+
+
+app.add_middleware(ResponseHeaders)
 
 
 @app.exception_handler(HTTPException)
@@ -221,10 +248,12 @@ async def generic_exception_handler(request: Request, exc: Exception):
 
 
 app.include_router(auth_router, prefix="/api")
+app.include_router(identity_router, prefix="/api")
 app.include_router(exams_router, prefix="/api")
 app.include_router(attempts_router, prefix="/api")
 app.include_router(users_router, prefix="/api")
 app.include_router(results_router, prefix="/api")
+app.include_router(practice_router, prefix="/api")
 app.include_router(proctor_router, prefix="/api")
 app.include_router(settings_router, prefix="/api")
 

@@ -1,10 +1,26 @@
 import api from './api';
 import type { Exam, ExamStatus, ExamSummary, Question, PaginatedResponse } from '../types';
 
+interface ExamStatsSummary {
+  activeExams: number;
+  totalExams: number;
+  studentsOnline: number;
+  latestGraded: { id: string; title: string } | null;
+}
+
 export const examService = {
   async getExams(params?: { status?: string; page?: number; limit?: number }) {
     const { data } = await api.get<{ data: PaginatedResponse<ExamSummary> }>('/exams', { params });
     return data.data;
+  },
+
+  async listAll(): Promise<ExamSummary[]> {
+    const first = await examService.getExams({ limit: 100 });
+    const items = [...first.data];
+    for (let page = 2; page <= first.totalPages; page++) {
+      items.push(...(await examService.getExams({ page, limit: 100 })).data);
+    }
+    return items;
   },
 
   async getExam(id: string): Promise<Exam> {
@@ -55,8 +71,8 @@ export const examService = {
     await api.delete(`/exams/${examId}/questions/${questionId}`);
   },
 
-  async getStats(): Promise<{ activeExams: number; totalExams: number; studentsOnline: number }> {
-    const { data } = await api.get<{ data: { activeExams: number; totalExams: number; studentsOnline: number } }>('/exams/stats');
+  async getStats(): Promise<ExamStatsSummary> {
+    const { data } = await api.get<{ data: ExamStatsSummary }>('/exams/stats');
     return data.data;
   },
 };

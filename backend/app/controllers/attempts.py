@@ -10,13 +10,15 @@ from typing import Any
 
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
+from psycopg.types.json import Jsonb
 
-from app.database import transactional
+from app.database import connection, transactional
 from app.logger import logger
+from app.notifications import enqueue
 from app.models.attempt import Answer, Attempt, AttemptStatus
 from app.models.exam import Exam
 from app.schemas.attempt import SaveAnswerRequest, StartAttemptRequest
-from app.socket_manager import get_io
+from app.socket_manager import notify_completion
 
 
 def _not_found(msg: str = "Attempt not found") -> HTTPException:
@@ -44,10 +46,10 @@ def _exam_is_open(
     )
 
 
-def _attempt_deadline(attempt: Any, exam: Any) -> datetime:
-    duration_deadline = _as_utc(attempt.started_at) + timedelta(minutes=exam.duration)
-    if exam.ends_at:
-        return min(duration_deadline, _as_utc(exam.ends_at))
+def _attempt_deadline(attempt: Attempt, duration: int, ends_at: datetime | None) -> datetime:
+    duration_deadline = _as_utc(attempt.started_at) + timedelta(minutes=duration)
+    if ends_at:
+        return min(duration_deadline, _as_utc(ends_at))
     return duration_deadline
 
 
@@ -58,45 +60,63 @@ async def start_attempt(
     exam_id = body.exam_id
     student_id = user["id"]
 
-    exam_db = await Exam.get(exam_id, lock=True)
-    if not exam_db:
+    # Multiple students can start together. Hold edits and closure until commit.
+    async with connection() as conn:
+        cursor = await conn.execute(
+            "SELECT status, scheduled_at, ends_at, allowed_students, duration, title "
+            "FROM exams WHERE id = %s FOR SHARE", (exam_id,)
+        )
+        exam = await cursor.fetchone()
+    if not exam:
         raise HTTPException(status_code=404, detail="Exam not found")
-    if not _exam_is_open(exam_db.status.value, exam_db.scheduled_at, exam_db.ends_at):
+    if not _exam_is_open(exam["status"], exam["scheduled_at"], exam["ends_at"]):
         raise HTTPException(
             status_code=400,
             detail="Exam is not currently live",
             headers={"X-Error-Code": "EXAM_NOT_LIVE"},
         )
-    allowed = exam_db.allowed_students or []
-    if allowed and student_id not in [str(x) for x in allowed]:
+    if exam["allowed_students"] and student_id not in exam["allowed_students"]:
         raise HTTPException(status_code=403, detail="You are not enrolled in this exam")
+
+    attempt_db = Attempt(
+        exam_id=exam_id,
+        student_id=student_id,
+        time_remaining=exam["duration"] * 60,
+        ip_address=request.client.host if request.client else None,
+        browser_info=request.headers.get("user-agent"),
+    )
+    # The unique (exam_id, student_id) constraint arbitrates duplicate starts.
+    if await attempt_db.insert(ignore_conflict=True):
+        logger.info("Attempt started", email=user.get("email"), exam=exam["title"])
+        return {"success": True, "data": attempt_db.to_dict()}
 
     existing = await Attempt.first(
         "exam_id = %s AND student_id = %s", (exam_id, student_id)
     )
-    if existing:
-        if existing.status == AttemptStatus.in_progress:
-            return {"success": True, "data": existing.to_dict()}
-        raise HTTPException(
-            status_code=400,
-            detail="You have already submitted this exam",
-            headers={"X-Error-Code": "ALREADY_SUBMITTED"},
-        )
-
-    attempt_db = Attempt(
-        exam_id=str(exam_db.id),
-        student_id=student_id,
-        time_remaining=exam_db.duration * 60,
-        ip_address=request.client.host if request.client else None,
-        browser_info=request.headers.get("user-agent"),
+    if existing is None:
+        raise HTTPException(status_code=409, detail="Unable to start attempt")
+    if existing.status == AttemptStatus.in_progress:
+        return {"success": True, "data": existing.to_dict()}
+    raise HTTPException(
+        status_code=400,
+        detail="You have already submitted this exam",
+        headers={"X-Error-Code": "ALREADY_SUBMITTED"},
     )
-    await attempt_db.insert()
-    logger.info("Attempt started", email=user.get("email"), exam=exam_db.title)
-    return {"success": True, "data": attempt_db.to_dict()}
+
+
+async def save_answer(attempt_id: str, body: SaveAnswerRequest, user: dict):
+    result = await _save_answer(attempt_id, body, user)
+    if isinstance(result, Attempt):
+        await notify_completion(result)
+        return JSONResponse(
+            status_code=409,
+            content={"success": False, "message": "Exam time has expired", "code": "EXAM_EXPIRED"},
+        )
+    return result
 
 
 @transactional
-async def save_answer(attempt_id: str, body: SaveAnswerRequest, user: dict) -> dict:
+async def _save_answer(attempt_id: str, body: SaveAnswerRequest, user: dict) -> dict | Attempt:
     attempt_db = await Attempt.get(attempt_id, lock=True)
     if not attempt_db or str(attempt_db.student_id) != user["id"]:
         raise _not_found()
@@ -107,27 +127,31 @@ async def save_answer(attempt_id: str, body: SaveAnswerRequest, user: dict) -> d
             headers={"X-Error-Code": "ALREADY_SUBMITTED"},
         )
 
-    exam_db = await Exam.get(str(attempt_db.exam_id))
-    if not exam_db:
+    # Check both identifiers in the same question without fetching and parsing
+    # the entire exam on every save. Grading still loads the complete exam.
+    question: dict[str, Any] = {"id": body.question_id}
+    if body.selected_option_id is not None:
+        question["options"] = [{"id": body.selected_option_id}]
+    async with connection() as conn:
+        cursor = await conn.execute(
+            "SELECT duration, ends_at, questions @> %s AS valid FROM exams WHERE id = %s",
+            (Jsonb([question]), attempt_db.exam_id),
+        )
+        exam = await cursor.fetchone()
+    if not exam:
         raise HTTPException(status_code=404, detail="Exam not found")
-    if datetime.now(timezone.utc) >= _attempt_deadline(attempt_db, exam_db):
+    deadline = _attempt_deadline(attempt_db, exam["duration"], exam["ends_at"])
+    if datetime.now(timezone.utc) >= deadline:
+        exam_db = await Exam.get(str(attempt_db.exam_id))
+        if not exam_db:
+            raise HTTPException(status_code=404, detail="Exam not found")
         attempt_db.compute_grade(exam_db, auto_submitted=True)
         attempt_db.updated_at = datetime.now(timezone.utc)
         await attempt_db.save()
-        return JSONResponse(
-            status_code=409,
-            content={
-                "success": False,
-                "message": "Exam time has expired",
-                "code": "EXAM_EXPIRED",
-            },
-        )
+        await enqueue(attempt_db)
+        return attempt_db
 
-    question = next((q for q in exam_db.questions if q.id == body.question_id), None)
-    if question is None or (
-        body.selected_option_id is not None
-        and body.selected_option_id not in {o.id for o in question.options}
-    ):
+    if not exam["valid"]:
         raise HTTPException(422, "Invalid question or option")
 
     existing_ans = next(
@@ -151,40 +175,33 @@ async def save_answer(attempt_id: str, body: SaveAnswerRequest, user: dict) -> d
     return {"success": True, "data": {"questionId": body.question_id, "saved": True}}
 
 
-@transactional
 async def submit_attempt(attempt_id: str, user: dict) -> dict:
-    io = get_io()
+    attempt, changed = await _submit_attempt(attempt_id, user)
+    if changed:
+        await notify_completion(attempt, user.get("name"))
+    return {"success": True, "data": attempt.to_dict()}
 
+
+@transactional
+async def _submit_attempt(attempt_id: str, user: dict) -> tuple[Attempt, bool]:
     attempt_db = await Attempt.get(attempt_id, lock=True)
     if not attempt_db or str(attempt_db.student_id) != user["id"]:
         raise _not_found()
     if attempt_db.status != AttemptStatus.in_progress:
-        return {"success": True, "data": attempt_db.to_dict()}
+        return attempt_db, False
 
     exam_db = await Exam.get(str(attempt_db.exam_id))
     if not exam_db:
         raise HTTPException(status_code=404, detail="Exam not found")
 
-    expired = datetime.now(timezone.utc) >= _attempt_deadline(attempt_db, exam_db)
+    expired = datetime.now(timezone.utc) >= _attempt_deadline(attempt_db, exam_db.duration, exam_db.ends_at)
     attempt_db.compute_grade(exam_db, auto_submitted=expired)
     attempt_db.updated_at = datetime.now(timezone.utc)
     await attempt_db.save()
+    await enqueue(attempt_db)
     logger.info("Exam submitted", email=user.get("email"), score=attempt_db.score)
 
-    await io.emit(
-        "exam:student_submit",
-        {
-            "studentId": user["id"],
-            "name": user.get("name"),
-            "examId": str(attempt_db.exam_id),
-            "attemptId": str(attempt_db.id),
-            "score": attempt_db.score,
-            "percentage": attempt_db.percentage,
-            "grade": attempt_db.grade,
-        },
-        room=f"admin:{attempt_db.exam_id}",
-    )
-    return {"success": True, "data": attempt_db.to_dict()}
+    return attempt_db, True
 
 
 async def get_attempt(attempt_id: str, user: dict) -> dict:

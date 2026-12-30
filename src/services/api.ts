@@ -1,9 +1,13 @@
 import axios, { type AxiosInstance, type AxiosError } from 'axios';
+import { backendReady } from './backendReady';
+import { installExamTransport } from './examTransport';
 import { tokenStorage } from '../utils/tokenStorage';
 import type { ApiResponse, ApiError } from '../types';
 
 // ── Instance ───────────────────────────────────────────────
-const apiBaseUrl = (import.meta.env.VITE_BACKEND_URL || '').replace(/\/$/, '') + '/api';
+const origin = (import.meta.env.VITE_BACKEND_URL || '').replace(/\/$/, '');
+const waitForServer = backendReady(origin);
+const apiBaseUrl = origin + '/api';
 const api: AxiosInstance = axios.create({
   baseURL:        apiBaseUrl,
   timeout:        15000,
@@ -14,9 +18,12 @@ const api: AxiosInstance = axios.create({
   },
 });
 
+installExamTransport(api);
+
 // ── Request interceptor — attach access token ──────────────
 api.interceptors.request.use(
-  (config) => {
+  async (config) => {
+    await waitForServer();
     const stored = tokenStorage.get();
     if (stored?.token) {
       config.headers['Authorization'] = `Bearer ${stored.token}`;

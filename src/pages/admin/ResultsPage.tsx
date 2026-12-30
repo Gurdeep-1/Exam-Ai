@@ -16,24 +16,30 @@ export function ResultsPage() {
   const [searchParams] = useSearchParams();
   const { success, error } = useToast();
   const [exams, setExams] = useState<ExamSummary[]>([]);
-  const [selectedExamId, setSelectedExamId] = useState<string>(searchParams.get('examId') || '');
+  const [selectedExamId, setSelectedExamId] = useState<string>('');
   const [results, setResults] = useState<RankedResult[]>([]);
   const [stats, setStats] = useState<ExamStats | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    examService.getExams({ limit: 50 }).then(page => {
-      setExams(page.data);
-      if (!selectedExamId && page.data.length > 0) {
-        const ended = page.data.find(e => e.status === 'ended') || page.data[0];
-        setSelectedExamId(ended.id);
-      }
-    }).catch(() => {});
-  }, [selectedExamId]);
+    let active = true;
+    examService.listAll().then(list => {
+      if (!active) return;
+      setExams(list);
+      const initial = list.find(e => e.id === searchParams.get('examId')) ?? list.find(e => e.status === 'ended') ?? list[0];
+      setSelectedExamId(initial?.id ?? '');
+      if (!initial) setLoading(false);
+    }).catch(() => {
+      if (active) { setLoading(false); error('Unable to load exams'); }
+    });
+    return () => { active = false; };
+  }, [searchParams, error]);
 
   useEffect(() => {
     if (!selectedExamId) return;
     let active = true;
+    setResults([]);
+    setStats(null);
     setLoading(true);
     Promise.all([
       resultService.getExamResults(selectedExamId),
@@ -61,14 +67,18 @@ export function ResultsPage() {
         r.rank,
         r.student?.name || r.studentId,
         r.student?.email || '',
-        `${Math.round(r.percentage ?? 0)}%`,
-        r.score ?? 0,
+        r.percentage == null ? '' : `${Math.round(r.percentage)}%`,
+        r.score ?? '',
         r.flags?.length ?? 0,
-        r.grade ?? '—',
+        r.rank ? r.grade ?? '—' : '—',
         r.status,
       ]),
     ];
-    const csv  = rows.map(r => r.join(',')).join('\n');
+    const csv  = rows.map(row => row.map(value => {
+      const text = String(value ?? '');
+      const escaped = /^[=+@-]/.test(text.trimStart()) ? "'" + text : text;
+      return '"' + escaped.replace(/"/g, '""') + '"';
+    }).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv' });
     const url  = URL.createObjectURL(blob);
     const a    = document.createElement('a');
@@ -80,10 +90,10 @@ export function ResultsPage() {
   }
 
   const summaryCards = [
-    { label: 'Average Score', value: stats ? `${stats.avgPercentage}%` : '—', color: 'text-green-600',  barPct: stats?.avgPercentage ?? 0, barColor: '#22c55e' },
-    { label: 'Highest Score', value: stats ? `${Math.round(stats.highestScore)}%` : '—', color: 'text-brand-600',  barPct: stats?.highestScore ?? 0,  barColor: '#3b82f6' },
-    { label: 'Lowest Score',  value: stats ? `${Math.round(stats.lowestScore)}%` : '—',  color: 'text-red-500',    barPct: stats?.lowestScore ?? 0,   barColor: '#ef4444' },
-    { label: 'Pass Rate',     value: stats ? `${stats.passRate}%` : '—',      color: 'text-green-600',  barPct: stats?.passRate ?? 0,      barColor: '#22c55e' },
+    { label: 'Average Score', value: stats?.attempted ? `${stats.avgPercentage}%` : '—', color: 'text-green-600',  barPct: stats?.avgPercentage ?? 0, barColor: '#22c55e' },
+    { label: 'Highest Score', value: stats?.attempted ? `${Math.round(stats.highestScore)}%` : '—', color: 'text-brand-600',  barPct: stats?.highestScore ?? 0,  barColor: '#3b82f6' },
+    { label: 'Lowest Score',  value: stats?.attempted ? `${Math.round(stats.lowestScore)}%` : '—',  color: 'text-red-500',    barPct: stats?.lowestScore ?? 0,   barColor: '#ef4444' },
+    { label: 'Pass Rate',     value: stats?.attempted ? `${stats.passRate}%` : '—',      color: 'text-green-600',  barPct: stats?.passRate ?? 0,      barColor: '#22c55e' },
     { label: 'Flagged',       value: stats ? String(stats.flaggedStudents) : '0', color: 'text-amber-600', barPct: stats && stats.totalStudents ? Math.round((stats.flaggedStudents / stats.totalStudents) * 100) : 0, barColor: '#f59e0b' },
   ];
 
@@ -103,21 +113,21 @@ export function ResultsPage() {
         <div>
           <h1 className="text-2xl font-sora font-extrabold text-gray-900 dark:text-white">Results</h1>
           <p className="text-sm text-gray-500 mt-0.5">
-            {results.length} submission{results.length === 1 ? '' : 's'}
+            {stats?.attempted ?? 0} graded · {stats?.disqualified ?? 0} disqualified
           </p>
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <select value={selectedExamId} onChange={e => setSelectedExamId(e.target.value)} className="input text-sm py-2 w-56">
+        <div className="flex items-center gap-2 flex-wrap min-w-0 max-sm:w-full">
+          <select value={selectedExamId} onChange={e => setSelectedExamId(e.target.value)} className="input text-sm py-2 min-w-0 w-full sm:w-56">
             {exams.map(e => <option key={e.id} value={e.id}>{e.title}</option>)}
           </select>
-          <Button variant="secondary" size="sm" icon={<Download size={13} />} onClick={exportCSV} disabled={results.length === 0}>Export CSV</Button>
+          <Button variant="secondary" size="sm" icon={<Download size={13} />} onClick={exportCSV} disabled={loading || results.length === 0}>Export CSV</Button>
           <Button variant="secondary" size="sm" icon={<Printer size={13} />} onClick={() => window.print()}>Print</Button>
         </div>
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
         {summaryCards.map(s => (
-          <div key={s.label} className="card p-4">
+          <div key={s.label} className="card min-w-0 p-3 sm:p-4">
             <p className="text-xs font-bold uppercase tracking-wide text-gray-400 mb-1">{s.label}</p>
             <p className={`font-sora text-2xl font-extrabold ${s.color}`}>{s.value}</p>
             <div className="mt-2 h-1.5 bg-gray-100 dark:bg-surface-dark-4 rounded-full overflow-hidden">
@@ -175,56 +185,58 @@ export function ResultsPage() {
           <Trophy size={16} className="text-yellow-500" />
           <h2 className="section-title">Student Rankings — {selectedExam?.title || 'Exam'}</h2>
         </div>
-        <table className="table-base">
-          <thead>
-            <tr><th>Rank</th><th>Student</th><th>Percentage</th><th>Score</th><th>Flags</th><th>Grade</th><th>Status</th></tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr><td colSpan={7} className="text-center py-8 text-sm text-gray-400"><Loader2 size={14} className="inline animate-spin mr-2" />Loading results…</td></tr>
-            ) : results.length === 0 ? (
-              <tr><td colSpan={7} className="text-center py-8 text-sm text-gray-400">No completed attempts for this exam yet.</td></tr>
-            ) : results.map(r => {
-              const name = r.student?.name || r.studentId;
-              const init = name.split(' ').map(p => p[0]).join('').slice(0, 2).toUpperCase();
-              const pct = Math.round(r.percentage ?? 0);
-              const flagCount = r.flags?.length ?? 0;
-              return (
-                <tr key={r.id}>
-                  <td>
-                    <span className={`font-mono font-bold text-sm ${RANK_STYLES[r.rank - 1] ?? 'text-gray-400'}`}>
-                      #{r.rank}
-                    </span>
-                  </td>
-                  <td>
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-brand-500 to-indigo-500 text-white text-xs font-bold flex items-center justify-center flex-shrink-0">
-                        {init}
+        <div className="overflow-x-auto">
+          <table className="table-base">
+            <thead>
+              <tr><th>Rank</th><th>Student</th><th>Percentage</th><th>Raw score</th><th>Flags</th><th>Grade</th><th>Status</th></tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr><td colSpan={7} className="text-center py-8 text-sm text-gray-400"><Loader2 size={14} className="inline animate-spin mr-2" />Loading results…</td></tr>
+              ) : results.length === 0 ? (
+                <tr><td colSpan={7} className="text-center py-8 text-sm text-gray-400">No completed attempts for this exam yet.</td></tr>
+              ) : results.map(r => {
+                const name = r.student?.name || r.studentId;
+                const init = name.split(' ').map(p => p[0]).join('').slice(0, 2).toUpperCase();
+                const pct = Math.round(r.percentage ?? 0);
+                const flagCount = r.flags?.length ?? 0;
+                return (
+                  <tr key={r.id}>
+                    <td data-label="Rank">
+                      <span className={`font-mono font-bold text-sm ${RANK_STYLES[(r.rank ?? 0) - 1] ?? 'text-gray-400'}`}>
+                        {r.rank ? '#' + r.rank : '—'}
+                      </span>
+                    </td>
+                    <td data-label="Student">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-brand-500 to-indigo-500 text-white text-xs font-bold flex items-center justify-center flex-shrink-0">
+                          {init}
+                        </div>
+                        <div>
+                          <span className="font-medium text-gray-900 dark:text-white">{name}</span>
+                          {r.student?.rollNumber && <span className="block text-[10px] text-gray-400 font-mono">{r.student.rollNumber}</span>}
+                        </div>
                       </div>
-                      <div>
-                        <span className="font-medium text-gray-900 dark:text-white">{name}</span>
-                        {r.student?.rollNumber && <span className="block text-[10px] text-gray-400 font-mono">{r.student.rollNumber}</span>}
-                      </div>
-                    </div>
-                  </td>
-                  <td>
-                    <span className={`font-bold ${pct >= 80 ? 'text-green-600' : pct >= 60 ? 'text-amber-600' : 'text-red-500'}`}>
-                      {pct}%
-                    </span>
-                  </td>
-                  <td>{r.score ?? 0}</td>
-                  <td>
-                    {flagCount === 0
-                      ? <Badge variant="live">None</Badge>
-                      : <Badge variant="flag">{flagCount} flag{flagCount > 1 ? 's' : ''}</Badge>}
-                  </td>
-                  <td><Badge variant="blue">{r.grade || '—'}</Badge></td>
-                  <td><Badge variant={r.status === 'disqualified' ? 'flag' : 'live'}>{r.status}</Badge></td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                    </td>
+                    <td data-label="Percentage">
+                      <span className={`font-bold ${pct >= 80 ? 'text-green-600' : pct >= 60 ? 'text-amber-600' : 'text-red-500'}`}>
+                        {r.percentage == null ? '—' : `${pct}%`}
+                      </span>
+                    </td>
+                    <td data-label="Raw score">{r.score ?? '—'}</td>
+                    <td data-label="Flags">
+                      {flagCount === 0
+                        ? <Badge variant="live">None</Badge>
+                        : <Badge variant="flag">{flagCount} flag{flagCount > 1 ? 's' : ''}</Badge>}
+                    </td>
+                    <td data-label="Grade"><Badge variant="blue">{r.rank ? r.grade || '—' : '—'}</Badge></td>
+                    <td data-label="Status"><Badge variant={r.status === 'disqualified' ? 'flag' : 'live'}>{r.status}</Badge></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

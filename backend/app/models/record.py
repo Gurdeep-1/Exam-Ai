@@ -48,14 +48,16 @@ class Record(BaseModel):
             for key, value in fields.items()
         }
 
-    async def insert(self):
+    async def insert(self, *, ignore_conflict=False) -> bool:
         fields = self.parameters()
         columns = ", ".join(fields)
         values = ", ".join(f"%({key})s" for key in fields)
+        conflict = " ON CONFLICT DO NOTHING" if ignore_conflict else ""
         async with connection() as conn:
-            await conn.execute(
-                f"INSERT INTO {self.table} ({columns}) VALUES ({values})", fields
+            cursor = await conn.execute(
+                f"INSERT INTO {self.table} ({columns}) VALUES ({values}){conflict}", fields
             )
+            return cursor.rowcount == 1
 
     async def save(self):
         fields = self.parameters()

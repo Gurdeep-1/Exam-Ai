@@ -5,12 +5,15 @@ from datetime import UTC, datetime
 
 from app.database import connection, transactional
 from app.logger import logger
+from app.notifications import enqueue
 from app.models.attempt import Attempt
 from app.models.exam import Exam
+from app.socket_manager import notify_completion
 
 
 @transactional
 async def process_deadlines():
+    completed = []
     async with connection() as conn:
         await conn.execute("""
             UPDATE exams SET status = 'live'
@@ -32,12 +35,16 @@ async def process_deadlines():
             attempt.compute_grade(exam, auto_submitted=True)
             attempt.updated_at = datetime.now(UTC)
             await attempt.save()
+            await enqueue(attempt)
+            completed.append(attempt)
+    return completed
 
 
 async def monitor_deadlines():
     while True:
         try:
-            await process_deadlines()
+            for attempt in await process_deadlines():
+                await notify_completion(attempt)
         except Exception:
             logger.exception("Could not process exam deadlines")
         await asyncio.sleep(5)

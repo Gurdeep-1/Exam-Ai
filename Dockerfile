@@ -4,6 +4,7 @@ COPY package*.json ./
 RUN npm ci
 COPY index.html *.config.* tsconfig*.json ./
 COPY src ./src
+COPY scripts/check-bundle.mjs ./scripts/
 RUN npm run client:build
 
 FROM public.ecr.aws/docker/library/python:3.12-slim

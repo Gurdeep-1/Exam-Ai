@@ -3,7 +3,10 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
 
+from pydantic import Field
+
 from app.controllers import users as ctrl
+from app.database import connection
 from app.middleware.auth import get_current_user, require_roles
 from app.schemas import CamelModel
 
@@ -13,7 +16,7 @@ _admin = Depends(require_roles("admin", "superadmin"))
 
 
 class UpdateUserBody(CamelModel):
-    name: Optional[str] = None
+    name: Optional[str] = Field(None, min_length=2, max_length=100)
     institution: Optional[str] = None
     is_active: Optional[bool] = None
 
@@ -32,6 +35,17 @@ async def get_users(
 @router.get("/stats", dependencies=[_admin])
 async def get_user_stats():
     return await ctrl.get_user_stats()
+
+
+@router.get("/roster", dependencies=[_admin])
+async def roster():
+    # Keep the exam picker independent of the per-student statistics queries.
+    async with connection() as conn:
+        cursor = await conn.execute("""
+            SELECT id, name, roll_number AS "rollNumber", institution, coalesce(email, phone) AS contact
+            FROM users WHERE role='student' AND is_active ORDER BY name, id
+        """)
+        return {"success": True, "data": await cursor.fetchall()}
 
 
 @router.get("/{user_id}")

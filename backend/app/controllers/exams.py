@@ -10,7 +10,7 @@ from typing import Optional
 
 from fastapi import HTTPException
 
-from app.database import transactional
+from app.database import connection, transactional
 from app.logger import logger
 from app.models.attempt import Attempt
 from app.models.exam import (
@@ -18,9 +18,10 @@ from app.models.exam import (
     ExamOption,
     ExamQuestion,
     ExamStatus,
-    ProctorSettings,
     _serialize_question,
 )
+from app.models.settings import PlatformSettings
+from app.models.user import User
 from app.schemas.exam import CreateExamRequest, QuestionIn, UpdateExamRequest
 
 
@@ -70,8 +71,12 @@ async def get_exams(
 
     where, params = "TRUE", ()
     if user["role"] == "student":
-        where = "status IN ('scheduled', 'live') AND (allowed_students = '[]' OR allowed_students ? %s)"
+        where = "status IN ('scheduled', 'live') AND (ends_at IS NULL OR ends_at > now()) AND (allowed_students = '[]' OR allowed_students ? %s)"
         params = (user["id"],)
+        if status_filter == "live":
+            where += " AND scheduled_at <= now()"
+        elif status_filter == "scheduled":
+            where += " AND scheduled_at > now()"
     elif status_filter:
         where, params = "status = %s", (status_filter,)
     total = await Exam.count(where, params)
@@ -97,15 +102,23 @@ async def get_exams(
 
 
 async def get_exam_stats() -> dict:
-    active = await Exam.count("status = 'live'")
+    active = await Exam.count("status IN ('live', 'scheduled') AND scheduled_at <= now() AND (ends_at IS NULL OR ends_at > now())")
     total = await Exam.count()
     students = await Attempt.count("status = 'in_progress'")
+    async with connection() as conn:
+        cursor = await conn.execute("""
+            SELECT e.id, e.title FROM attempts a JOIN exams e ON a.exam_id = e.id
+            WHERE a.status IN ('submitted', 'auto_submitted')
+            ORDER BY a.submitted_at DESC NULLS LAST, a.id LIMIT 1
+        """)
+        latest_graded = await cursor.fetchone()
     return {
         "success": True,
         "data": {
             "activeExams": active,
             "totalExams": total,
             "studentsOnline": students,
+            "latestGraded": latest_graded,
         },
     }
 
@@ -173,10 +186,43 @@ async def ensure_editable(exam):
         raise _bad_request("This exam is locked for grading", "EXAM_LOCKED")
 
 
+async def apply_platform_defaults(payload: dict, *, creating: bool) -> None:
+    settings = await PlatformSettings.first("key = %s", ("global",))
+    if not settings:
+        raise RuntimeError("Global settings missing")
+    if payload.get("duration", 0) > settings.max_exam_duration:
+        raise _bad_request(f"Maximum exam duration is {settings.max_exam_duration} minutes")
+    if creating:
+        defaults = settings.proctor
+        payload["proctor_settings"] = {
+            "face_detection": defaults.face_detection,
+            "eye_tracking": defaults.eye_tracking,
+            "tab_switch_detection": defaults.tab_switch,
+            "audio_monitoring": defaults.audio_monitoring,
+            "copy_paste_blocking": defaults.copy_paste,
+            "screenshot_block": defaults.screenshot_block,
+            "auto_disqualify_on_flags": 3 if defaults.auto_disqualify else 0,
+            **payload.get("proctor_settings", {}),
+        }
+
+
+async def validate_roster(ids: list[str]):
+    if not ids:
+        return  # Empty is the existing, explicit "all students" scope.
+    if len(ids) != len(set(ids)) or len(ids) != await User.count(
+        "role='student' AND is_active AND id = ANY(%s)", (ids,)
+    ):
+        raise _bad_request("Select active students only. Refresh the student list and try again.", "INVALID_ROSTER")
+
+
 async def create_exam(body: CreateExamRequest, user: dict) -> dict:
     payload = body.model_dump(exclude_none=True)
+    if body.proctor_settings is not None:
+        payload["proctor_settings"] = body.proctor_settings.model_dump(exclude_unset=True)
+    await apply_platform_defaults(payload, creating=True)
     payload["created_by"] = user["id"]
     exam_db = Exam(**{**payload, "status": ExamStatus.draft})
+    await validate_roster(exam_db.allowed_students)
     exam_db.recalculate_total_marks()
     await exam_db.insert()
     logger.info("Exam created", title=exam_db.title, by=user.get("email"))
@@ -193,13 +239,18 @@ async def update_exam(exam_id: str, body: UpdateExamRequest, user: dict) -> dict
         raise _not_found()
     await ensure_editable(exam_db)
 
+    if "allowed_students" in payload or payload.get("status") in ("scheduled", "live"):
+        await validate_roster(payload.get("allowed_students", exam_db.allowed_students))
+    if "duration" in payload and payload["duration"] != exam_db.duration:
+        await apply_platform_defaults(payload, creating=False)
     if "status" in payload:
         payload["status"] = ExamStatus(payload["status"])
     for k, v in payload.items():
         if k == "questions":
             setattr(exam_db, k, [ExamQuestion(**q) for q in v])
         elif k == "proctor_settings":
-            setattr(exam_db, k, ProctorSettings(**v))
+            changes = body.proctor_settings.model_dump(exclude_unset=True)
+            exam_db.proctor_settings = exam_db.proctor_settings.model_copy(update=changes)
         else:
             setattr(exam_db, k, v)
     exam_db.updated_at = datetime.now(UTC)
@@ -218,6 +269,7 @@ async def publish_exam(exam_id: str, user: dict) -> dict:
         raise _bad_request(
             "Add at least one question before publishing", "NO_QUESTIONS"
         )
+    await validate_roster(exam_db.allowed_students)
     exam_db.status = ExamStatus.scheduled
     exam_db.updated_at = datetime.now(UTC)
     validate_published_exam(exam_db)
@@ -236,6 +288,10 @@ async def update_exam_status(exam_id: str, new_status: str, user: dict) -> dict:
             "Add at least one question before going live", "NO_QUESTIONS"
         )
 
+    if new_status in ("scheduled", "live"):
+        await validate_roster(exam_db.allowed_students)
+    if new_status == "live" and _as_utc(exam_db.scheduled_at) > datetime.now(UTC):
+        exam_db.scheduled_at = datetime.now(UTC)
     if new_status in ("ended", "cancelled"):
         exam_db.ends_at = datetime.now(UTC)
     exam_db.status = ExamStatus(new_status)
@@ -306,7 +362,10 @@ async def delete_question(exam_id: str, qid: str, user: dict) -> dict:
     if not exam_db:
         raise _not_found()
     await ensure_editable(exam_db)
-    exam_db.questions = [q for q in exam_db.questions if str(q.id) != qid]
+    remaining = [q for q in exam_db.questions if str(q.id) != qid]
+    if len(remaining) == len(exam_db.questions):
+        raise _not_found("Question not found")
+    exam_db.questions = remaining
     exam_db.recalculate_total_marks()
     exam_db.updated_at = datetime.now(UTC)
     validate_published_exam(exam_db)

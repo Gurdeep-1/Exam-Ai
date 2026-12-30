@@ -8,6 +8,7 @@ from typing import Optional
 import bcrypt
 from pydantic import EmailStr, Field
 
+from app.database import connection
 from app.models.record import Record
 
 
@@ -19,7 +20,12 @@ class UserRole(str, Enum):
 
 class User(Record):
     name: str = Field(..., min_length=2, max_length=100)
-    email: EmailStr
+    email: Optional[EmailStr] = None
+    phone: Optional[str] = None
+    totp_secret: Optional[str] = Field(default=None, repr=False)
+    totp_counter: Optional[int] = None
+    totp_pending: Optional[str] = Field(default=None, repr=False)
+    notify_email: bool = False
     password: str = Field(..., min_length=6)
     role: UserRole = UserRole.student
     roll_number: Optional[str] = None
@@ -53,6 +59,8 @@ class User(Record):
             "id": str(self.id),
             "name": self.name,
             "email": self.email,
+            "phone": self.phone,
+            "authenticatorEnabled": bool(self.totp_secret),
             "role": self.role.value if isinstance(self.role, Enum) else self.role,
             "rollNumber": self.roll_number,
             "institution": self.institution,
@@ -62,6 +70,17 @@ class User(Record):
             "createdAt": self.created_at.isoformat() if self.created_at else None,
             "updatedAt": self.updated_at.isoformat() if self.updated_at else None,
         }
+
+    @staticmethod
+    async def student_summaries(ids: list[str]) -> dict[str, dict]:
+        if not ids:
+            return {}
+        async with connection() as conn:
+            cursor = await conn.execute(
+                'SELECT id, name, email, roll_number AS "rollNumber" FROM users WHERE id = ANY(%s)',
+                (ids,),
+            )
+            return {row["id"]: row for row in await cursor.fetchall()}
 
     @classmethod
     async def find_by_email(cls, email: str) -> Optional["User"]:

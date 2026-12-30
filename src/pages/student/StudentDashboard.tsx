@@ -15,7 +15,6 @@ import {
   History,
   LayoutDashboard,
   LogOut,
-  Menu,
   Play,
   Sparkles,
   Target,
@@ -87,13 +86,6 @@ function formatDateTime(value?: string | Date): string {
   return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
-function resultStatus(percentage?: number): { label: string; color: string } {
-  if (percentage === undefined) return { label: 'Pending', color: 'text-slate-600 bg-slate-100 dark:text-slate-300 dark:bg-slate-800' };
-  if (percentage >= 85) return { label: 'Excellent', color: 'text-emerald-700 bg-emerald-50 dark:text-emerald-300 dark:bg-emerald-950/40' };
-  if (percentage >= 60) return { label: 'Good', color: 'text-blue-700 bg-blue-50 dark:text-blue-300 dark:bg-blue-950/40' };
-  return { label: 'Review', color: 'text-amber-700 bg-amber-50 dark:text-amber-300 dark:bg-amber-950/40' };
-}
-
 function examTitle(examId: MyAttempt['examId']): string {
   return typeof examId === 'string' ? examId : examId?.title ?? 'Untitled exam';
 }
@@ -118,15 +110,21 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const loadDashboard = async () => {
-    setIsLoading(true);
+  const [now, setNow] = useState(Date.now);
+  const [showAll, setShowAll] = useState(false);
+  const [showActivity, setShowActivity] = useState(false);
+  const [showSchedule, setShowSchedule] = useState(false);
+
+  const loadDashboard = async (background = false) => {
+    if (!background) setIsLoading(true);
     setLoadError(null);
     try {
       const [examPage, myAttempts] = await Promise.all([
-        examService.getExams({ limit: 50 }),
+        examService.listAll(),
         attemptService.getMyAttempts(),
       ]);
-      setExams(examPage.data);
+      setExams(examPage);
+      setNow(Date.now());
       setAttempts(myAttempts);
     } catch (err) {
       setLoadError((err as { message?: string } | null)?.message || 'Could not load your dashboard right now.');
@@ -136,7 +134,16 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
   };
 
   useEffect(() => {
-    loadDashboard();
+    void loadDashboard();
+    const tick = window.setInterval(() => setNow(Date.now()), 1000);
+    const refresh = () => { if (!document.hidden) void loadDashboard(true); };
+    const poll = window.setInterval(refresh, 30000);
+    window.addEventListener('focus', refresh);
+    return () => {
+      clearInterval(tick);
+      clearInterval(poll);
+      window.removeEventListener('focus', refresh);
+    };
   }, []);
 
   const attemptedExamIds = useMemo(() => new Set(attempts.map(a => examIdOf(a.examId))), [attempts]);
@@ -150,13 +157,13 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
     [attempts]
   );
 
-  const availableExams = useMemo(() => exams.filter(e => !attemptedExamIds.has(e.id)), [exams, attemptedExamIds]);
-  const upcomingExams = useMemo(
-    () => exams
-      .filter(e => e.status === 'scheduled')
-      .sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime()),
-    [exams]
-  );
+  const results = attempts.filter(a => ['submitted', 'auto_submitted', 'disqualified'].includes(a.status))
+    .sort((a, b) => new Date(b.submittedAt ?? 0).getTime() - new Date(a.submittedAt ?? 0).getTime());
+  const eligible = exams.filter(e => !attemptedExamIds.has(e.id) && ['scheduled', 'live'].includes(e.status)
+    && (!e.endsAt || new Date(e.endsAt).getTime() > now));
+  const availableExams = eligible.filter(e => new Date(e.scheduledAt).getTime() <= now);
+  const upcomingExams = eligible.filter(e => new Date(e.scheduledAt).getTime() > now)
+    .sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime());
   const nextExam = upcomingExams[0];
 
   const avgPercentage = completedAttempts.length
@@ -188,8 +195,8 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
 
   const performanceTrend = completedAttempts.slice(0, 6).reverse().map(a => Math.round(a.percentage ?? 0));
 
-  const activity = completedAttempts.slice(0, 4).map(a => ({
-    title: `Completed ${examTitle(a.examId)}`,
+  const activity = results.slice(0, showActivity ? results.length : 4).map(a => ({
+    title: `${a.status === 'disqualified' ? 'Disqualified from' : 'Completed'} ${examTitle(a.examId)}`,
     time: formatDateTime(a.submittedAt),
     icon: CheckCircle2,
     iconClass: 'text-emerald-600 bg-emerald-50 dark:text-emerald-400 dark:bg-emerald-950/40',
@@ -212,12 +219,13 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
       return;
     }
     if (target === 'results' || target === 'all results') {
-      const latest = completedAttempts[0];
-      if (latest) navigate(`/result/${latest.id}`);
+      setShowAll(true);
+      if (results.length) document.getElementById('results')?.scrollIntoView({ behavior: 'smooth' });
       else toast.info('You have no results yet — complete an exam first.');
       return;
     }
     if (target === 'activity' || target === 'view all') {
+      setShowActivity(true);
       document.getElementById('recent-activity')?.scrollIntoView({ behavior: 'smooth' });
       return;
     }
@@ -226,14 +234,14 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
       return;
     }
     if (target === 'practice' || target === 'practice test') {
-      toast.info('Practice tests are coming soon.');
+      navigate('/student/practice');
       return;
     }
     if (target === 'challenge' || target === 'daily challenge') {
-      toast.info('Daily challenges are coming soon.');
+      navigate('/student/daily');
       return;
     }
-    toast.info('This section is coming soon.');
+
   };
 
   const handleStartExam = (examId: string) => {
@@ -277,7 +285,6 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
             >
               <LogOut size={18} />
             </button>
-            <button aria-label="Open navigation" onClick={() => handleNavigate('menu')} className="rounded-lg p-2 text-slate-500 md:hidden"><Menu size={20} /></button>
           </div>
         </div>
       </header>
@@ -286,7 +293,7 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
         {loadError && (
           <div className="flex items-center justify-between gap-4 rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
             <span>{loadError}</span>
-            <button onClick={loadDashboard} className="shrink-0 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700">Retry</button>
+            <button onClick={() => loadDashboard()} className="shrink-0 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700">Retry</button>
           </div>
         )}
 
@@ -301,14 +308,14 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
                 {inProgressAttempt
                   ? `You have "${examTitle(inProgressAttempt.examId)}" in progress — pick up where you left off.`
                   : nextExam
-                  ? `You have ${completedAttempts.length} completed exam${completedAttempts.length === 1 ? '' : 's'} this month. Next up: ${nextExam.title}.`
-                  : `You have ${completedAttempts.length} completed exam${completedAttempts.length === 1 ? '' : 's'} this month. Keep your momentum going.`}
+                  ? `You have ${completedAttempts.length} completed exam${completedAttempts.length === 1 ? '' : 's'} in total. Next up: ${nextExam.title}.`
+                  : `You have ${completedAttempts.length} completed exam${completedAttempts.length === 1 ? '' : 's'} in total. Keep your momentum going.`}
               </p>
             </div>
             {inProgressAttempt ? (
               <button onClick={() => handleResumeExam(inProgressAttempt.id)} className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-bold text-indigo-700 shadow-lg transition hover:-translate-y-0.5 hover:shadow-xl"><Play size={16} fill="currentColor" /> Continue exam</button>
             ) : nextExam ? (
-              <button onClick={() => handleStartExam(nextExam.id)} className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-bold text-indigo-700 shadow-lg transition hover:-translate-y-0.5 hover:shadow-xl"><Play size={16} fill="currentColor" /> Start next exam</button>
+              <button onClick={() => { setShowSchedule(true); document.getElementById('schedule')?.scrollIntoView({ behavior: 'smooth' }); }} className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-bold text-indigo-700 shadow-lg transition hover:-translate-y-0.5 hover:shadow-xl"><Play size={16} fill="currentColor" /> View schedule</button>
             ) : (
               <button onClick={() => handleNavigate('exams')} className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-bold text-indigo-700 shadow-lg transition hover:-translate-y-0.5 hover:shadow-xl"><Play size={16} fill="currentColor" /> Browse exams</button>
             )}
@@ -328,7 +335,7 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
         </section>
 
         {nextExam && (
-          <section className="grid gap-6 xl:grid-cols-5">
+          <section id="schedule" className="grid gap-6 xl:grid-cols-5">
             <Card className="overflow-hidden xl:col-span-3">
               <div className="flex flex-col gap-5 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
                 <div>
@@ -340,9 +347,12 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
               </div>
               <div className="grid gap-4 p-5 sm:grid-cols-3">
                 <div><p className="text-xs font-medium uppercase tracking-wide text-slate-400">Total marks</p><p className="mt-1 text-lg font-bold">{nextExam.totalMarks}</p></div>
-                <div><p className="text-xs font-medium uppercase tracking-wide text-slate-400">Proctoring</p><p className="mt-1 flex items-center gap-1.5 text-lg font-bold text-emerald-600 dark:text-emerald-400"><CheckCircle2 size={17} /> AI enabled</p></div>
-                <div className="flex items-end sm:justify-end"><button onClick={() => handleStartExam(nextExam.id)} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-indigo-700 sm:w-auto"><CalendarDays size={16} /> View details</button></div>
+                <div><p className="text-xs font-medium uppercase tracking-wide text-slate-400">Subject</p><p className="mt-1 text-lg font-bold">{nextExam.subject}</p></div>
+                <div className="flex items-end sm:justify-end"><button onClick={() => setShowSchedule(v => !v)} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-indigo-700 sm:w-auto"><CalendarDays size={16} /> {showSchedule ? 'Hide schedule' : 'View schedule'}</button></div>
               </div>
+              {showSchedule && <ul className="divide-y px-5 pb-4 text-sm">
+                {upcomingExams.map(e => <li key={e.id} className="flex justify-between gap-3 py-2"><strong>{e.title}</strong><span>{formatDateTime(e.scheduledAt)}</span></li>)}
+              </ul>}
             </Card>
             <Card className="p-5 xl:col-span-2">
               <SectionHeading title="Performance" subtitle="Your last few exams" />
@@ -383,7 +393,7 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
                         <span className={`rounded-lg px-2.5 py-1 text-xs font-bold ${toneClasses(tone)}`}>{exam.subject}</span>
                       </div>
                       <h3 className="mt-4 font-bold leading-5">{exam.title}</h3>
-                      <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{exam.status === 'live' ? 'Live now' : formatDateTime(exam.scheduledAt)}</p>
+                      <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Live now</p>
                       <div className="mt-4 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400"><Clock3 size={14} />{exam.duration} min<span>·</span><span>{exam.totalMarks} marks</span></div>
                       <button onClick={() => handleStartExam(exam.id)} className="mt-5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 py-2.5 text-sm font-bold transition hover:border-indigo-600 hover:bg-indigo-50 hover:text-indigo-700 dark:border-slate-700 dark:hover:border-indigo-500 dark:hover:bg-indigo-950/30 dark:hover:text-indigo-300">
                         Start exam<ArrowRight size={15} />
@@ -420,21 +430,23 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
 
         <section className="grid gap-6 xl:grid-cols-5">
           <div className="xl:col-span-3">
-            <SectionHeading title="Recent results" subtitle="Your latest completed assessments" action="All results" onAction={() => handleNavigate('results')} />
+            <div id="results" /><SectionHeading title={showAll ? 'All results' : 'Recent results'} subtitle="Your latest completed assessments" action="All results" onAction={() => handleNavigate('results')} />
             <Card className="overflow-x-auto">
-              {completedAttempts.length ? (
+              {results.length ? (
                 <table className="w-full min-w-[560px] text-left text-sm">
                   <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-900/80 dark:text-slate-400">
                     <tr><th className="px-5 py-3 font-semibold">Assessment</th><th className="px-4 py-3 font-semibold">Score</th><th className="px-4 py-3 font-semibold">Grade</th><th className="px-5 py-3 font-semibold">Status</th></tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {completedAttempts.slice(0, 5).map((result) => {
-                      const status = resultStatus(result.percentage);
+                    {results.slice(0, showAll ? results.length : 5).map((result) => {
+                      const dq = result.status === 'disqualified';
+                      const status = dq ? { label: 'Disqualified', color: 'bg-red-50 text-red-700' }
+                        : result.passed ? {label: 'Passed', color: 'bg-green-50 text-green-700'} : {label: 'Failed', color: 'bg-amber-50 text-amber-700'};
                       return (
                         <tr key={result.id} onClick={() => navigate(`/result/${result.id}`)} className="cursor-pointer transition hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                           <td className="px-5 py-4"><p className="font-semibold text-slate-800 dark:text-slate-100">{examTitle(result.examId)}</p><p className="mt-0.5 text-xs text-slate-500">{formatDate(result.submittedAt)}</p></td>
-                          <td className="px-4 py-4 font-bold">{result.percentage !== undefined ? `${Math.round(result.percentage)}%` : '—'}</td>
-                          <td className="px-4 py-4 text-slate-600 dark:text-slate-300">{result.grade ?? '—'}</td>
+                          <td className="px-4 py-4 font-bold">{!dq && result.percentage != null ? `${Math.round(result.percentage)}%` : '—'}</td>
+                          <td className="px-4 py-4 text-slate-600 dark:text-slate-300">{dq ? '—' : result.grade ?? '—'}</td>
                           <td className="px-5 py-4"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${status.color}`}>{status.label}</span></td>
                         </tr>
                       );
@@ -448,7 +460,7 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
           </div>
 
           <div className="xl:col-span-2">
-            <SectionHeading title="AI study insights" subtitle="Based on your recent assessments" />
+            <SectionHeading title="Score overview" subtitle="Based on your recent assessments" />
             <Card className="p-5">
               {completedAttempts.length ? (
                 <div className="space-y-4">
@@ -477,7 +489,7 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
         <section>
           <SectionHeading title="Quick actions" subtitle="Jump back into your learning" />
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {[[BookOpen, 'Practice test', 'Sharpen your skills', 'practice'], [History, 'Previous results', 'Review your attempts', 'results'], [Flame, 'Daily challenge', 'Maintain your streak', 'challenge'], [UserRound, 'My profile', 'Manage account settings', 'profile']].map(([Icon, title, description, target]) => {
+            {[[BookOpen, 'Practice test', 'Five math and reasoning questions', 'practice'], [History, 'Previous results', 'Review your attempts', 'results'], [Flame, 'Daily challenge', 'Maintain your streak', 'challenge'], [UserRound, 'My profile', 'View account details', 'profile']].map(([Icon, title, description, target]) => {
               const ActionIcon = Icon as typeof BookOpen;
               return (
                 <button key={title as string} onClick={() => handleNavigate(target as string)} className="group flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-indigo-300 hover:shadow-md dark:border-slate-800 dark:bg-slate-900 dark:hover:border-indigo-700">
@@ -514,7 +526,7 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
             <span className="grid h-12 w-12 place-items-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-500 text-lg font-bold text-white">{initial}</span>
             <div>
               <p className="font-bold text-slate-900 dark:text-white">{displayName}</p>
-              <p className="text-xs text-slate-500">{user?.email || 'Student Account'}</p>
+              <p className="text-xs text-slate-500">{user?.email || user?.phone || 'Student Account'}</p>
             </div>
           </div>
           <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 space-y-1.5 text-xs">

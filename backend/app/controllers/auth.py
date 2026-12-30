@@ -6,7 +6,6 @@ from __future__ import annotations
 
 from asyncio import to_thread
 from datetime import UTC, datetime, timedelta, timezone
-from typing import Optional
 
 from fastapi import HTTPException
 from jose import JWTError, jwt
@@ -14,6 +13,8 @@ from jose import JWTError, jwt
 from app.config import get_settings
 from app.database import transactional
 from app.logger import logger
+from app.middleware.login_limits import login_limits
+from app.middleware.authenticator import verify_factor
 from app.models.user import User, UserRole
 from app.schemas.auth import (
     ChangePasswordRequest,
@@ -60,14 +61,27 @@ async def _find_user_by_id(user_id: str):
 
 
 @transactional
-async def login(body: LoginRequest) -> dict:
+async def login(body: LoginRequest, address: str) -> dict:
+    student = body.role == "student"
+    login_limits.check_network(address, student=student)
     ident = body.email.strip()
-    user_db: Optional[User] = await User.first(
-        "(email = %s OR roll_number = %s) AND role = %s",
-        (ident.lower(), ident, body.role),
-        lock=True,
-    )
+    if student:
+        if "@" in ident:
+            field, value = "email", ident.lower()
+        elif ident.startswith("+"):
+            field, value = "phone", ident
+        else:
+            field, value = "roll_number", ident
+        user_db = await User.first(f"{field} = %s AND role = 'student'", (value,), lock=True)
+    else:
+        roles = ["superadmin"] if body.role == "superadmin" else ["admin", "superadmin"]
+        user_db = await User.first("email = %s AND role = ANY(%s)", (ident.lower(), roles), lock=True)
+    if student and user_db:
+        # Email and roll number resolve to the same quota before password verification.
+        login_limits.check_student(address, user_db.id)
     if not user_db or not await to_thread(user_db.verify_password, body.password):
+        if student:
+            login_limits.record_failure(address)
         raise HTTPException(
             status_code=401,
             detail="Invalid credentials",
@@ -80,10 +94,15 @@ async def login(body: LoginRequest) -> dict:
             headers={"X-Error-Code": "ACCOUNT_INACTIVE"},
         )
 
+    verify_factor(user_db, body.authenticator_code)
+    return await start_session(user_db)
+
+
+async def start_session(user_db: User) -> dict:
     user_db.last_login = datetime.now(UTC)
     await user_db.save()
     safe = user_db.to_safe_dict()
-    logger.info("Login", email=body.email, role=body.role)
+    logger.info("Login", user_id=user_db.id, role=user_db.role.value)
     return {
         "success": True,
         "data": {
@@ -112,16 +131,7 @@ async def register(body: RegisterRequest) -> dict:
     )
     await to_thread(user_db.hash_password)
     await user_db.insert()
-    safe = user_db.to_safe_dict()
-    logger.info("Register", email=body.email, role=body.role)
-    return {
-        "success": True,
-        "data": {
-            "user": safe,
-            "token": _sign_access_token(safe, user_db.session_version),
-            "refreshToken": _sign_refresh_token(safe["id"], user_db.session_version),
-        },
-    }
+    return {"success": True, "data": {"user": user_db.to_safe_dict()}}
 
 
 async def refresh_token(body: RefreshRequest) -> dict:
@@ -156,6 +166,7 @@ async def refresh_token(body: RefreshRequest) -> dict:
     return {
         "success": True,
         "data": {
+            "user": safe,
             "token": _sign_access_token(safe, user_db.session_version),
             "refreshToken": _sign_refresh_token(safe["id"], user_db.session_version),
         },

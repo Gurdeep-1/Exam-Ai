@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Save, Shield, Bell, Database, Loader2 } from 'lucide-react';
+import { AccountSettings } from './AccountSettings';
 import { Button } from '../../components/shared/Button';
 import { useToast } from '../../components/shared/Toast';
 import { settingsService, type PlatformSettingsData } from '../../services/settingsService';
 
-function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+function Toggle({ checked, onChange, disabled }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
   return (
     <button
-      role="switch" aria-checked={checked} onClick={() => onChange(!checked)}
-      className={`relative inline-flex w-10 h-5.5 rounded-full transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${checked ? 'bg-brand-600' : 'bg-gray-300 dark:bg-surface-dark-4'}`}
+      disabled={disabled} role="switch" aria-checked={checked} onClick={() => onChange(!checked)}
+      className={`relative inline-flex shrink-0 w-10 h-5.5 rounded-full transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${checked ? 'bg-brand-600' : 'bg-gray-300 dark:bg-surface-dark-4'}`}
       style={{ height: '22px' }}
     >
       <span className={`inline-block w-4 h-4 bg-white rounded-full shadow-sm transition-transform duration-200 mt-[3px] ${checked ? 'translate-x-5' : 'translate-x-1'}`} />
@@ -16,14 +17,14 @@ function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean
   );
 }
 
-function SettingRow({ label, desc, checked, onChange }: { label: string; desc: string; checked: boolean; onChange: (v: boolean) => void }) {
+function SettingRow({ label, desc, checked, onChange, disabled }: { label: string; desc: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
   return (
-    <div className="flex items-center justify-between py-4 border-b border-gray-100 dark:border-surface-dark-4 last:border-b-0">
+    <div className="flex items-center justify-between gap-3 py-4 border-b border-gray-100 dark:border-surface-dark-4 last:border-b-0">
       <div>
         <p className="text-sm font-semibold text-gray-900 dark:text-white">{label}</p>
         <p className="text-xs text-gray-400 mt-0.5">{desc}</p>
       </div>
-      <Toggle checked={checked} onChange={onChange} />
+      <Toggle disabled={disabled} checked={disabled ? false : checked} onChange={onChange} />
     </div>
   );
 }
@@ -95,6 +96,11 @@ export function SettingsPage() {
         <p className="text-sm text-gray-500 mt-0.5">Configure AI proctoring, notifications, and platform behaviour</p>
       </div>
 
+      <AccountSettings onSaved={() => {
+        settingsService.getSettings().then(data => setSettings(prev => ({ ...prev, delivery: data.delivery })))
+          .catch(() => error('Refresh settings to see delivery availability.'));
+      }} />
+
       <div className="card overflow-hidden">
         <div className="flex items-center gap-2.5 px-6 py-4 border-b border-gray-100 dark:border-surface-dark-4 bg-gray-50 dark:bg-surface-dark-3">
           <Shield size={16} className="text-brand-600" />
@@ -103,12 +109,12 @@ export function SettingsPage() {
         <div className="px-6">
           {([
             ['faceDetection',  'Face Detection',        'Detect presence and number of faces in the camera frame'],
-            ['eyeTracking',    'Eye Gaze Tracking',      'Monitor where the student is looking during the exam'],
+            ['eyeTracking',    'Head Direction Check',      'Estimate head direction from facial landmarks'],
             ['tabSwitch',      'Tab Switch Detection',   'Flag when the student navigates away from the exam tab'],
-            ['audioMonitoring','Audio Monitoring',       'Detect background voices or suspicious sounds'],
+            ['audioMonitoring','Audio Monitoring',       'Flag sustained or sudden high sound levels'],
             ['copyPaste',      'Copy / Paste Blocking',  'Prevent clipboard access throughout the exam session'],
-            ['screenshotBlock','Screenshot Prevention',  'Block PrintScreen and screen-capture attempts'],
-            ['autoDisqualify', 'Auto-Disqualify on 3 Flags', 'Automatically end the exam after 3 verified violations'],
+            ['screenshotBlock','Print and Capture Restrictions',  'Hide printed exam content and block supported shortcuts. System screenshots remain possible.'],
+            ['autoDisqualify', 'Auto-Disqualify on 3 Flags', 'Automatically end the exam after 3 recorded flags'],
           ] as [keyof PlatformSettingsData['proctor'], string, string][]).map(([key, label, desc]) => (
             <SettingRow key={key} label={label} desc={desc}
               checked={settings.proctor[key]} onChange={updateProctor(key)} />
@@ -126,11 +132,14 @@ export function SettingsPage() {
             ['emailOnFlag',    'Email on Flag',          'Receive an email when a student gets flagged'],
             ['emailOnSubmit',  'Email on Submission',    'Email notification when a student submits their exam'],
             ['smsAlerts',      'SMS Alerts',             'Send SMS for critical integrity violations'],
-            ['dashboardPush',  'Dashboard Push',         'Show live alerts in the admin dashboard sidebar'],
-          ] as [keyof PlatformSettingsData['notifications'], string, string][]).map(([key, label, desc]) => (
-            <SettingRow key={key} label={label} desc={desc}
-              checked={settings.notifications[key]} onChange={updateNotif(key)} />
-          ))}
+            ['dashboardPush',  'Dashboard Push',         'Show new flag and submission alerts in the admin portal'],
+          ] as [keyof PlatformSettingsData['notifications'], string, string][]).map(([key, label, desc]) => {
+            const missing = key === 'dashboardPush' ? '' : key === 'smsAlerts'
+              ? (settings.delivery?.sms ? '' : 'Configure an SMS gateway and recipient on the server.')
+              : (settings.delivery?.email ? '' : 'Configure SMTP and an email recipient on the server.');
+            return <SettingRow key={key} label={label} desc={missing || desc}
+              disabled={!!missing} checked={settings.notifications[key]} onChange={updateNotif(key)} />;
+          })}
         </div>
       </div>
 

@@ -1,6 +1,8 @@
 # Exam-Ai
 
-Exam-Ai runs a React examination interface, a FastAPI API, an authenticated Socket.IO server and PostgreSQL. The API applies numbered SQL migrations from `backend/migrations` during startup and creates the first administrator in an empty user table. Questions and options belong to each exam. PostgreSQL stores them as JSONB. Attempts reference both the student and the exam, and updates to the same attempt take a row lock.
+For a personal pilot, follow the [₹0 Vercel, Render and Neon deployment guide](DEPLOYMENT.md). It includes provider limits, setup steps and a smoke test using two students.
+
+Exam-Ai runs a React examination interface, a FastAPI API, an authenticated Socket.IO server and PostgreSQL. The API applies numbered SQL migrations from `backend/migrations` during startup and creates a superadmin in an empty user table. Questions and options belong to each exam. PostgreSQL stores them as JSONB. Attempts reference both the student and the exam, and updates to the same attempt take a row lock.
 
 ## Local development
 
@@ -23,8 +25,25 @@ Use Node.js 22, Python 3.12 or later, and PostgreSQL 17. Run the commands from t
    ```
 
 3. For a fresh checkout, copy `.env.example` to `.env`. Set `DATABASE_URL` to `postgresql://examai:PASSWORD@127.0.0.1:5432/examai`. Set `TEST_DATABASE_URL` to the corresponding URL ending in `/examai_test`. Percent-encode reserved characters in URL passwords. Use the database owner so startup can create tables.
-4. Set `JWT_SECRET` and `JWT_REFRESH_SECRET` to two different hexadecimal values of at least 32 characters each. Run `openssl rand -hex 32` twice. Set `BOOTSTRAP_ADMIN_NAME`, `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`. Keep the environment file private. The bootstrap values are used only for initial account creation.
+4. Set `JWT_SECRET` and `JWT_REFRESH_SECRET` to two different hexadecimal values of at least 32 characters each. Run `openssl rand -hex 32` twice. Set `BOOTSTRAP_ADMIN_NAME`, `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`. Keep the environment file private. Changing the bootstrap password in the environment does not reset a stored password. The email also identifies the administrator eligible for the one-time owner upgrade below.
 5. Run `npm run dev`. Open [the frontend](http://localhost:3000) and sign in with the bootstrap account using the admin role. Vite proxies API and Socket.IO traffic to port 5001. Check [database health](http://localhost:3000/api/health) and [development API docs](http://localhost:5001/api/docs).
+
+### Login and registration
+
+Migration 004 adds verified registration, optional phone sign-in, administrator account settings and one-time codes. Existing accounts keep their passwords.
+
+- At **Login → Student → Create student account**, enter a full name, a password of at least eight characters and either an email address or an international phone number. Include the plus sign and country code, with no spaces. Roll number and institution are optional. Enter the six-digit code to create the account.
+- Students can sign in with a password using their registered email, phone or roll number. **Use a one-time code** and **Forgot password?** require the registered email or phone. Codes expire after five minutes, allow five attempts and work once. Wait 60 seconds to resend. A replacement invalidates its predecessor.
+- Choose **Administrator** for both staff roles. On existing installations with no superadmin, sign in as the original administrator matching `BOOTSTRAP_ADMIN_EMAIL`. Go to **Settings → Administrator access → Claim superadmin access** and confirm your current password before changing the original email.
+- Superadmins can **Invite administrator** by email. The recipient has five minutes to use the link and code, enter a name and set a password. Set `CLIENT_URL` to the public frontend origin. Staff use **Change my email** with their current password and a code sent to the new inbox. Superadmins can also select up to 20 active administrators for separate exam alert emails. With no selection, email alerts use `NOTIFICATION_EMAIL` when configured.
+- Administrators can enable **Set up authenticator** without a delivery provider. Scan the QR code, back up the setup key securely and confirm with a fresh app code within ten minutes. After enrollment, sign-in and password recovery require an app code. The server encrypts enrolled keys using a key derived from `JWT_SECRET`. Preserve it with protected backups and plan migration or re-enrollment before rotating it.
+- The API now reserves `POST /api/auth/register` for signed-in administrators creating students. It returns the created user without opening a student session. Public clients use `POST /api/auth/code/request` followed by `POST /api/auth/code/confirm`.
+
+For email codes and invitations, configure the sender described in [Notification setup](#notification-setup). On Render Free use the [optional HTTPS email setup](DEPLOYMENT.md#optional-email). For phone codes, configure `SMS_WEBHOOK_URL` and `SMS_WEBHOOK_TOKEN`. Registration and recovery send directly to the account contact and need neither `NOTIFICATION_EMAIL` nor `SMS_TO`. Configuring a transport enables its code requests independently of exam alert preferences. Consider starting with email only and setting provider spending limits before enabling SMS. Restart the backend after changes. `GET /api/auth/options` checks configuration only. Verify actual receipt separately.
+
+#### Try the flows without a provider
+
+With a dedicated `TEST_DATABASE_URL`, run `npm run demo:accounts`. The terminal prints a local login URL, a temporary administrator password and a private inbox directory. Use synthetic contacts and open the latest JSON file in that directory to read a simulated code or invitation. Press Enter in the terminal to remove the demo schema and inbox. This test server runs separately from the development app. Run `npm run test:accounts` with Chrome installed for automated verification of the same forms.
 
 ### Verification
 
@@ -55,6 +74,8 @@ Install Docker with the Compose plugin and start its engine. The app container s
 
 ## Vercel frontend with Render API and PostgreSQL
 
+For the free pilot use [DEPLOYMENT.md](DEPLOYMENT.md) and the included Render Blueprint. The following alternative manual setup assumes an always-on service and can incur charges.
+
 Use the directory containing `package.json` as the frontend project root. If your Git repository contains an enclosing directory, include it when setting each service's root directory.
 
 1. Create a **Render PostgreSQL** database and a **Render Web Service** in the same region. Choose an always-on web instance for live exams and a database plan with backups appropriate to your retention requirements.
@@ -76,3 +97,61 @@ This setup initializes a new PostgreSQL database. Existing MongoDB records, if a
 Deploy migration 002 between exam sittings. It adds a session version to each account. People signed in before this release must sign in again. Logout and password changes invalidate access and refresh tokens across that account’s devices. Connected proctor sockets recheck account access at least every 30 seconds.
 
 Authors can save incomplete questions in drafts. Publishing checks for question text, unique identifiers, four populated options per question, exactly one correct option and a valid exam window. While an exam tab stays open, the client retries unsaved answers after reconnection and every five seconds until the deadline. The server grades the answers it received before the deadline.
+
+### Practice, challenges and results
+
+Migration 003 adds separate practice sessions and a notification queue. Practice generates five untimed math and reasoning questions. Each student gets one three-question daily challenge per UTC day. Submitting completes the day for streak purposes. Reloading a completed challenge shows the saved answers and explanations. Practice and challenge scores stay separate from exam grades.
+
+Disqualified attempts are shown separately. Any saved raw marks remain available to administrators for review. Class averages, grades, question analysis and rankings exclude disqualified attempts.
+
+### Proctoring and privacy
+
+The student can choose **Share camera** during an exam that uses video, then **Stop sharing** at any time. A proctor opens the student card to request a low-resolution preview of roughly three frames per second. The application relays frames over Socket.IO without storing them or transmitting microphone audio. Sharing starts off and resets on reload. For hosted use, configure HTTPS for the frontend and API.
+
+Face and head direction checks run in the browser. Head direction is estimated from facial landmarks. Sound checks measure volume. Review flags before treating them as evidence. Print restrictions hide exam content in print layouts and intercept browser-visible print and PrintScreen shortcuts. The display-capture permissions policy also prevents the application from initiating screen capture in supporting browsers. Operating system capture tools and external cameras can still take pictures.
+
+### Notification setup
+
+For [HTTPS email through Brevo](DEPLOYMENT.md#optional-email), set BREVO_API_KEY and a verified SMTP_FROM on the server. When configured, HTTPS replaces the SMTP transport for all email, including direct verification codes. Keep both the API key and SMTP credentials private.
+
+Dashboard notifications work while an administrator is connected. External delivery needs server configuration. Keep these values out of Vite variables. Restart the backend after editing the private environment file and select the desired channels in **Admin → Settings**.
+
+Run `npm run check:delivery` to check both channels locally. The command lists missing or malformed environment variable names and exits with status 1 while either channel needs configuration. It sends no messages. Admin settings responses include `deliveryIssues` and `deliveryQueue` for diagnosing configuration and pending or exhausted delivery attempts. The backend tests use temporary TLS receivers on the loopback interface with synthetic messages.
+
+- Set `SMTP_HOST` to the mail server hostname only, `SMTP_PORT` to its port, `SMTP_FROM` to the approved sender address and `NOTIFICATION_EMAIL` to the fallback administrator inbox. The delivery CLI checks the fallback address even when recipients are selected in Settings. Use `SMTP_USER` and `SMTP_PASSWORD` together if the provider requires login. Port 465 uses implicit TLS. Other ports use STARTTLS. Email can cover flags, submissions or both.
+- Set `SMS_WEBHOOK_URL`, `SMS_WEBHOOK_TOKEN` and `SMS_TO` for high-severity flags. Use an HTTPS gateway that accepts a JSON POST containing `to` and `message`, bearer authentication and an `Idempotency-Key` header. Use a phone number with a plus sign and country code. A 2xx response counts as provider acceptance unless the JSON body explicitly reports a failure. Confirm receipt on the phone.
+- The application queues notifications with the exam transaction. The worker retries failed deliveries at two-minute intervals up to four total attempts. Successful jobs are removed. Jobs that exhaust retries remain in `notification_queue` for inspection. Configure only approved administrator recipients. Messages include the event type, exam ID and attempt ID.
+
+#### Verify notification delivery
+
+1. Run `npm run test:delivery` with a dedicated `TEST_DATABASE_URL`. This checks the email and SMS adapters using synthetic messages, temporary local receivers and a rolled-back PostgreSQL schema. It includes one intentional gateway outage to verify retries. This does not use a paid provider.
+2. For live verification, configure the private backend settings above and run `npm run check:delivery`. This checks the format of the fields only.
+3. After checking the intended recipients and any SMS fees, run `npm run check:delivery -- --send-test email` or `npm run check:delivery -- --send-test sms`. The optional `both` selection attempts each configured channel independently. Each test sends a single synthetic message directly, bypassing alert preferences and the queue. It never retries automatically. Confirm the printed reference at the inbox or phone before repeating a test.
+4. Restart the backend to load the new settings. In **Admin → Settings → Notifications**, enable the desired events and save. Test commands do not change those preferences. For hosted deployments configure the same private variables on the backend host.
+
+### Browser regression tests
+
+Run `npm run test:browser` from the project root with Chrome installed, a configured `TEST_DATABASE_URL`, and network access for the BlazeFace model. This command builds the frontend, starts a loopback test server, uses synthetic video and audio and drops its temporary PostgreSQL schema on completion. SMTP and SMS delivery are disabled in this test. The suite covers publication retries, scheduling, daily challenges, offline answer recovery, camera consent, device errors, live notifications, termination, results and CSV export.
+
+### JavaScript size and exam load tests
+
+The production build runs `scripts/check-bundle.mjs`. It sums the gzipped size of initial scripts and module preloads, and checks every JavaScript file before compression. The build fails above 125 kB initial gzip or 500 kB for any single file. Admin charts and camera inference load on demand. The FastAPI server allows browsers to cache content-hashed JS and CSS for one year.
+
+Run these tests against the dedicated PostgreSQL test database described above.
+
+```sh
+npm run test:load -- --students 250 --questions 10
+npm run test:load -- --students 1000 --questions 10 --cold
+```
+
+The runner creates a temporary schema and a single local server, seeds synthetic accounts, disables outgoing email and SMS, and removes the schema on exit. It accepts 1–1,000 students and 1–100 questions. Allow at least two open connections per student in both the server and the load generator. The largest tests can keep the CPU busy for several minutes.
+
+Students log in eight at a time by default. Use `--login-batch 100` for groups of up to 100 simultaneous sign-ins. The default mode spreads out initial exam views and socket connections. The `--cold` option opens those connections in simultaneous bursts. Both modes synchronize starts, each answer, resume, submission and result retrieval. The test verifies saved choices, individual scores, rankings, per-question statistics and proctor events. It reports request latency in milliseconds and counts retries. The 95th percentile includes retry delays. The small CI run uses 25 students and five questions.
+
+The temporary server inherits the same login limits as the application. All simulated students share a single loopback IP. These local tests simulate API and Socket.IO traffic with one proctor. They exclude real network conditions, browser rendering and video traffic. Verify capacity separately on representative staging infrastructure before sizing a deployment.
+
+### Shared school networks
+
+Student logins allow 10 attempts per account and IP every 15 minutes by default. Email, phone and roll number use the same account counter. The same setting (`RATE_LIMIT_AUTH_MAX`) also applies independently to staff login requests per IP and to registrations per IP.
+
+A shared IP allows up to 1,500 student login requests per 15 minutes (`RATE_LIMIT_STUDENT_IP_MAX`). After 60 invalid student credentials from one IP in a minute (`RATE_LIMIT_STUDENT_FAILURES_PER_MINUTE`), that IP's student sign-ins pause until the minute window resets. HTTP 429 includes a retry delay. Limits use process memory and reset on restart. Review these values against expected attendance and retries. Check that the deployment supplies the intended client address to the single backend worker.

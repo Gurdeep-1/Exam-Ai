@@ -30,8 +30,9 @@ class ProctorSettingsIn(CamelModel):
     tab_switch_detection: bool = True
     audio_monitoring: bool = True
     copy_paste_blocking: bool = True
-    auto_disqualify_on_flags: int = 0
-    allowed_faces: int = 1
+    screenshot_block: bool = False
+    auto_disqualify_on_flags: int = Field(0, ge=0)
+    allowed_faces: int = Field(1, ge=1)
 
 
 class CreateExamRequest(CamelModel):

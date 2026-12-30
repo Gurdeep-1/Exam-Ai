@@ -2,7 +2,7 @@ import api from './api';
 import type { Exam, ExamAttempt, ExamStats, ProctoringFlag } from '../types';
 
 export interface RankedResult extends ExamAttempt {
-  rank: number;
+  rank: number | null;
   student?: {
     id: string;
     name: string;

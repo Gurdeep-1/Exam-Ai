@@ -5,6 +5,8 @@
 !tsconfig*.json
 !src
 !src/**
+!scripts
+!scripts/check-bundle.mjs
 !backend
 !backend/requirements.txt
 !backend/main.py

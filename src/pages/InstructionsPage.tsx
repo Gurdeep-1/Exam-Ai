@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CheckCircle, Loader2, ShieldCheck, AlertCircle, Clock, FileText, Star, type LucideIcon } from 'lucide-react';
+import { trackUsable } from '../utils/mediaChecks';
 import { useAuth } from '../context/AuthContext';
 import { Button } from '../components/shared/Button';
 import { useToast } from '../components/shared/Toast';
@@ -15,7 +16,7 @@ type CheckState = 'checking' | 'ok' | 'error';
 interface Check { label: string; state: CheckState; }
 
 const RULES = [
-  { allow: true,  parts: ['Ensure your ', 'camera', ' and ', 'microphone', ' are working and permitted.'] },
+  { allow: true,  parts: ['Allow the devices listed in the system check for this exam.'] },
   { allow: true,  parts: ['You must remain visible on ', 'camera', ' throughout the exam.'] },
   { allow: false, parts: ['Do not switch ', 'tab', 's or open other applications during the exam.'] },
   { allow: false, parts: ['No other person should be visible in your ', 'camera', ' frame.'] },
@@ -59,53 +60,77 @@ export function InstructionsPage() {
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
+    if (!exam) return;
+    const policy = exam.proctorSettings;
+    const needVideo = policy.faceDetection || policy.eyeTracking;
+    setChecks([
+      ...(needVideo ? ['Camera', 'Face detected'] : []),
+      ...(policy.audioMonitoring ? ['Microphone'] : []),
+      'Connection',
+    ].map(label => ({ label, state: label === 'Connection' ? 'ok' : 'checking' })));
+    if (!needVideo && !policy.audioMonitoring) return;
     let stream: MediaStream | null = null;
     let isActive = true;
     let disposeModel: (() => void) | undefined;
     let timerId: ReturnType<typeof setTimeout> | null = null;
 
+    function setCheck(label: string, state: CheckState) {
+      if (!isActive) return;
+      setChecks(prev => prev.some(c => c.label === label && c.state !== state)
+        ? prev.map(c => c.label === label ? { ...c, state } : c)
+        : prev);
+    }
+
     async function initCheck() {
       try {
-        setChecks(prev => prev.map(c => c.label === 'Connection' ? { ...c, state: 'ok' } : c));
-
-        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        stream = await navigator.mediaDevices.getUserMedia({ video: needVideo, audio: policy.audioMonitoring });
         if (!isActive) {
           stream.getTracks().forEach(t => t.stop());
           return;
         }
 
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          setHasStream(true);
+        if (videoRef.current && needVideo) videoRef.current.srcObject = stream;
+        const camera = stream.getVideoTracks()[0];
+        const microphone = stream.getAudioTracks()[0];
+        const refresh = () => {
+          if (!isActive) return;
+          if (needVideo) {
+            const available = trackUsable(camera);
+            setHasStream(available);
+            setCheck('Camera', available ? 'ok' : 'error');
+            if (!available) setCheck('Face detected', 'checking');
+          }
+          if (policy.audioMonitoring) setCheck('Microphone', trackUsable(microphone) ? 'ok' : 'error');
+        };
+        for (const track of stream.getTracks()) {
+          for (const event of ['mute', 'unmute', 'ended']) track.addEventListener(event, refresh);
         }
+        refresh();
 
-        setChecks(prev => prev.map(c =>
-          (c.label === 'Camera' || c.label === 'Microphone') ? { ...c, state: 'ok' } : c
-        ));
-
-        const [tf, blazeface] = await Promise.all([
-          import('@tensorflow/tfjs'),
-          import('@tensorflow-models/blazeface'),
-        ]);
+        if (!needVideo) return;
+        const { loadFaceModel } = await import('../utils/faceModel');
         if (!isActive) return;
-
-        await tf.ready();
-        const model = await blazeface.load();
+        const model = await loadFaceModel();
         if (!isActive) { model.dispose(); return; }
         disposeModel = () => model.dispose();
 
         const checkFace = async () => {
           if (!isActive || !videoRef.current) return;
-          if (videoRef.current.readyState === 4) {
-            const predictions = await model.estimateFaces(videoRef.current, false);
-            if (predictions.length > 0) {
-              setChecks(prev => prev.map(c => c.label === 'Face detected' ? { ...c, state: 'ok' } : c));
-              return;
+          try {
+            if (trackUsable(camera) && videoRef.current.readyState >= 2) {
+              const faces = await model.estimateFaces(videoRef.current, false);
+              if (!isActive) return;
+              const valid = trackUsable(camera) && faces.length > 0 && faces.length <= policy.allowedFaces;
+              setCheck('Face detected', valid ? 'ok' : 'checking');
+            } else {
+              setCheck('Face detected', 'checking');
             }
+          } catch {
+            setCheck('Face detected', 'error');
           }
-          timerId = setTimeout(checkFace, 500);
+          if (isActive) timerId = setTimeout(checkFace, 750);
         };
-        checkFace();
+        await checkFace();
       } catch {
         if (!isActive) return;
         setChecks(prev => prev.map(c => c.state === 'checking' ? { ...c, state: 'error' } : c));
@@ -120,8 +145,15 @@ export function InstructionsPage() {
       if (timerId) clearTimeout(timerId);
       stream?.getTracks().forEach(t => t.stop());
     };
-  }, []);
+  }, [exam]);
 
+  const visibleRules = RULES.filter(rule => {
+    const text = rule.parts;
+    if (text.includes('camera')) return exam?.proctorSettings.faceDetection || exam?.proctorSettings.eyeTracking;
+    if (text.includes('tab')) return exam?.proctorSettings.tabSwitchDetection;
+    if (text.includes('Copy')) return exam?.proctorSettings.copyPasteBlocking;
+    return true;
+  });
   const allOk = checks.every(c => c.state === 'ok');
 
   const examHighlights: [string, LucideIcon][] = [
@@ -169,7 +201,10 @@ export function InstructionsPage() {
         <div className="card p-6">
           <h2 className="font-sora font-bold text-gray-900 dark:text-white mb-4">Instructions — Read carefully</h2>
           <ul className="space-y-3">
-            {RULES.map((r, i) => (
+            {exam?.proctorSettings.screenshotBlock && <li className="text-sm text-gray-600 dark:text-gray-400">Printing and supported capture shortcuts are restricted. Do not take screenshots.</li>}
+            {(exam?.proctorSettings.faceDetection || exam?.proctorSettings.eyeTracking) &&
+              <li className="text-sm text-gray-600 dark:text-gray-400">Camera checks run locally. Sharing a live camera preview with exam proctors is optional and starts only when you choose Share camera. You can stop at any time.</li>}
+            {visibleRules.map((r, i) => (
               <li key={i} className="flex items-start gap-3 text-sm text-gray-600 dark:text-gray-400">
                 {r.allow
                   ? <CheckCircle size={15} className="text-green-500 flex-shrink-0 mt-0.5" />
@@ -196,9 +231,9 @@ export function InstructionsPage() {
                   </div>
                 </div>
               )}
-              <div className="absolute top-2 left-2 flex items-center gap-1 bg-red-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-md">
+              {hasStream && <div className="absolute top-2 left-2 flex items-center gap-1 bg-red-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-md">
                 <span className="w-1.5 h-1.5 bg-white rounded-full animate-pulse-dot" /> LIVE
-              </div>
+              </div>}
             </div>
 
             <div className="flex flex-col justify-center gap-2.5">

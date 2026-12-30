@@ -28,6 +28,6 @@ class NotificationSettingsSchema(CamelModel):
 class PlatformSettingsPayload(CamelModel):
     proctor: Optional[ProctorDefaultsSchema] = None
     notifications: Optional[NotificationSettingsSchema] = None
-    institution_name: Optional[str] = Field(None, min_length=1, max_length=200)
+    institution_name: Optional[str] = Field(None, max_length=200)
     default_passing_marks: Optional[int] = Field(None, ge=0, le=100)
     max_exam_duration: Optional[int] = Field(None, ge=5, le=480)

@@ -4,16 +4,40 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from app.database import transactional
-from app.models.settings import NotificationSettings, PlatformSettings, ProctorDefaults
+from app.database import connection, transactional
+from app.notifications import configuration_issues
+from app.models.settings import PlatformSettings
+from app.models.user import User
 from app.schemas.settings import PlatformSettingsPayload
+
+
+async def describe(doc: PlatformSettings) -> dict:
+    issues = configuration_issues()
+    if "NOTIFICATION_EMAIL" in issues["email"] and await User.count(
+        "notify_email AND is_active AND role IN ('admin', 'superadmin')"
+    ):
+        issues["email"].remove("NOTIFICATION_EMAIL")
+    data = doc.to_dict()
+    data["delivery"] = {channel: not fields for channel, fields in issues.items()}
+    data["deliveryIssues"] = issues
+    async with connection() as conn:
+        cursor = await conn.execute("""
+            SELECT channel, count(*) FILTER (WHERE tries < 4 OR due_at > now()) AS pending,
+                   count(*) FILTER (WHERE tries >= 4 AND due_at <= now()) AS failed
+            FROM notification_queue WHERE channel IN ('email', 'sms') GROUP BY channel
+        """)
+        data["deliveryQueue"] = {
+            row["channel"]: {"pending": row["pending"], "failed": row["failed"]}
+            for row in await cursor.fetchall()
+        }
+    return data
 
 
 async def get_settings_data() -> dict:
     doc = await PlatformSettings.first("key = %s", ("global",))
     if not doc:
         raise RuntimeError("Global settings missing")
-    return {"success": True, "data": doc.to_dict()}
+    return {"success": True, "data": await describe(doc)}
 
 
 @transactional
@@ -23,9 +47,9 @@ async def update_settings_data(body: PlatformSettingsPayload) -> dict:
         raise RuntimeError("Global settings missing")
 
     if body.proctor:
-        doc.proctor = ProctorDefaults(**body.proctor.model_dump())
+        doc.proctor = doc.proctor.model_copy(update=body.proctor.model_dump(exclude_unset=True))
     if body.notifications:
-        doc.notifications = NotificationSettings(**body.notifications.model_dump())
+        doc.notifications = doc.notifications.model_copy(update=body.notifications.model_dump(exclude_unset=True))
     if body.institution_name is not None:
         doc.institution_name = body.institution_name
     if body.default_passing_marks is not None:
@@ -34,4 +58,4 @@ async def update_settings_data(body: PlatformSettingsPayload) -> dict:
         doc.max_exam_duration = body.max_exam_duration
     doc.updated_at = datetime.now(UTC)
     await doc.save()
-    return {"success": True, "data": doc.to_dict()}
+    return {"success": True, "data": await describe(doc)}

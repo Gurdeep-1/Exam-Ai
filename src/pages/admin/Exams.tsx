@@ -4,6 +4,7 @@ import { Button } from '../../components/shared/Button';
 import { Badge } from '../../components/shared/Badge';
 import { Modal } from '../../components/shared/Modal';
 import { useToast } from '../../components/shared/Toast';
+import { StudentPicker } from './StudentPicker';
 import { examService } from '../../services/examService';
 import { settingsService } from '../../services/settingsService';
 import type { ExamStatus, ExamSummary } from '../../types';
@@ -53,13 +54,13 @@ function QuestionBuilder({ questions, setQuestions }: {
 
   return (
     <div className="space-y-3 mt-4">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between flex-wrap gap-2">
         <p className="text-sm font-semibold text-gray-700 dark:text-gray-300">Questions & Answer Key</p>
         <span className="text-xs text-gray-400">{questions.length} question{questions.length !== 1 ? 's' : ''}</span>
       </div>
       {questions.map((q, qi) => (
         <div key={q.id} className="bg-gray-50 dark:bg-surface-dark-3 rounded-xl p-4 border border-gray-200 dark:border-surface-dark-4">
-          <div className="flex items-start gap-2 mb-3">
+          <div className="flex flex-wrap sm:flex-nowrap items-start gap-2 mb-3">
             <span className="w-6 h-6 rounded-lg bg-brand-600 text-white text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5">
               {qi + 1}
             </span>
@@ -67,7 +68,7 @@ function QuestionBuilder({ questions, setQuestions }: {
               value={q.text}
               onChange={e => update(q.id, 'text', e.target.value)}
               placeholder="Type your question here..."
-              className="input flex-1 text-sm"
+              className="input max-sm:order-last max-sm:basis-full sm:flex-1 min-w-0 text-sm"
             />
             <input
               type="number"
@@ -75,13 +76,13 @@ function QuestionBuilder({ questions, setQuestions }: {
               value={q.marks}
               onChange={e => update(q.id, 'marks', Math.max(1, Number(e.target.value)))}
               title="Marks"
-              className="input w-16 text-sm text-center"
+              className="input max-sm:ml-auto w-16 text-sm text-center"
             />
             <button onClick={() => remove(q.id)} className="text-gray-400 hover:text-red-500 transition-colors p-1">
               <Trash2 size={14} />
             </button>
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {q.options.map((opt, i) => (
               <label key={i} className={`flex items-center gap-2 p-2.5 rounded-xl border cursor-pointer transition-all ${
                 q.correct === i
@@ -125,6 +126,9 @@ function statusVariant(status: ExamSummary['status']) {
 export function ExamsPage() {
   const { success, error } = useToast();
   const [open, setOpen] = useState(false);
+  // null means all students. An empty selection must never save as "all".
+  const [roster, setRoster] = useState<string[] | null>(null);
+  const needsStudent = roster?.length === 0;
   const [editingId, setEditingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -135,8 +139,7 @@ export function ExamsPage() {
   const loadExams = async () => {
     try {
       setLoading(true);
-      const page = await examService.getExams({ page: 1, limit: 100 });
-      setExams(page.data);
+      setExams(await examService.listAll());
     } catch (err) {
       error((err as { message?: string } | null)?.message || 'Unable to load exams');
     } finally {
@@ -155,6 +158,7 @@ export function ExamsPage() {
 
   const resetEditor = () => {
     setEditingId(null);
+    setRoster(null);
     setDraft({ ...emptyDraft, scheduledAt: toLocalDatetimeInput(new Date()), passingMarks: defaultPassing });
     setQuestions(starterQuestions);
   };
@@ -163,6 +167,7 @@ export function ExamsPage() {
     try {
       const full = await examService.getExam(examId);
       setEditingId(full.id);
+      setRoster(full.allowedStudents?.length ? full.allowedStudents : null);
       setDraft({
         title: full.title,
         subject: full.subject,
@@ -189,6 +194,7 @@ export function ExamsPage() {
 
   const buildPayload = () => ({
     ...draft,
+    allowedStudents: roster ?? [],
     scheduledAt: new Date(draft.scheduledAt),
     questions: questions.map(q => ({
       text: q.text,
@@ -229,6 +235,8 @@ export function ExamsPage() {
       const targetId = editingId
         ? (await examService.updateExam(editingId, payload)).id
         : (await examService.createExam(payload)).id;
+      // A rejected publish leaves a saved draft. Retry against the same record.
+      setEditingId(targetId);
       await examService.publishExam(targetId);
       success('Exam published successfully');
       setOpen(false);
@@ -236,6 +244,7 @@ export function ExamsPage() {
       await loadExams();
     } catch (err) {
       error((err as { message?: string } | null)?.message || 'Unable to publish exam');
+      await loadExams();
     } finally {
       setSaving(false);
     }
@@ -273,7 +282,7 @@ export function ExamsPage() {
 
   return (
     <div className="space-y-5 page-enter">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-sora font-extrabold text-gray-900 dark:text-white">Exams</h1>
           <p className="text-sm text-gray-500 mt-0.5">Create, schedule and manage all examinations</p>
@@ -281,7 +290,7 @@ export function ExamsPage() {
         <Button icon={<Plus size={14} />} onClick={() => { resetEditor(); setOpen(true); }}>Create Exam</Button>
       </div>
 
-      <div className="card overflow-hidden">
+      <div className="card overflow-x-auto">
         <table className="table-base">
           <thead><tr><th>Exam</th><th>Grade</th><th>Duration</th><th>Scheduled</th><th>Status</th><th></th></tr></thead>
           <tbody>
@@ -301,10 +310,10 @@ export function ExamsPage() {
               exams.map(e => (
                 <tr key={e.id}>
                   <td><div className="flex items-center gap-2.5"><div className="w-8 h-8 rounded-lg bg-brand-50 dark:bg-brand-900/20 flex items-center justify-center"><FileText size={14} className="text-brand-600" /></div><div><p className="font-medium text-gray-900 dark:text-white">{e.title}</p><p className="text-xs text-gray-400">{e.subject}</p></div></div></td>
-                  <td>{e.grade}</td>
-                  <td>{e.duration} min</td>
-                  <td>{formatDate(e.scheduledAt)}</td>
-                  <td><Badge variant={statusVariant(e.status)} dot={e.status === 'live'}>{e.status.charAt(0).toUpperCase() + e.status.slice(1)}</Badge></td>
+                  <td data-label="Grade">{e.grade}</td>
+                  <td data-label="Duration">{e.duration} min</td>
+                  <td data-label="Scheduled">{formatDate(e.scheduledAt)}</td>
+                  <td data-label="Status"><Badge variant={statusVariant(e.status)} dot={e.status === 'live'}>{e.status.charAt(0).toUpperCase() + e.status.slice(1)}</Badge></td>
                   <td className="flex items-center gap-1.5">
                     {e.status === 'draft' && (
                       <Button variant="secondary" size="sm" icon={<Send size={12} />} onClick={() => handleQuickPublish(e.id)}>
@@ -339,12 +348,12 @@ export function ExamsPage() {
         title={<><FileText size={16} className="text-brand-600" /> {editingId ? 'Edit Exam' : 'Create New Exam'}</>}
         footer={<>
           <Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
-          <Button variant="secondary" loading={saving} onClick={handleSave}>{editingId ? 'Save Changes' : 'Save Draft'}</Button>
-          <Button loading={saving} onClick={handlePublish}>Publish Exam</Button>
+          <Button variant="secondary" loading={saving} disabled={needsStudent} onClick={handleSave}>{editingId ? 'Save Changes' : 'Save Draft'}</Button>
+          <Button loading={saving} disabled={needsStudent} onClick={handlePublish}>Publish Exam</Button>
         </>}
       >
-        <div className="grid grid-cols-2 gap-4">
-          <div className="col-span-2"><label className="label">Exam Title</label><input className="input" value={draft.title} onChange={e => setDraft(d => ({ ...d, title: e.target.value }))} /></div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="sm:col-span-2"><label className="label">Exam Title</label><input className="input" value={draft.title} onChange={e => setDraft(d => ({ ...d, title: e.target.value }))} /></div>
           <div><label className="label">Subject</label><input className="input" value={draft.subject} onChange={e => setDraft(d => ({ ...d, subject: e.target.value }))} /></div>
           <div><label className="label">Grade / Class</label><input className="input" value={draft.grade} onChange={e => setDraft(d => ({ ...d, grade: e.target.value }))} /></div>
           <div><label className="label">Duration (minutes)</label><input type="number" className="input" value={draft.duration} onChange={e => setDraft(d => ({ ...d, duration: Number(e.target.value) }))} /></div>
@@ -352,6 +361,7 @@ export function ExamsPage() {
           <div><label className="label">Passing Marks (%)</label><input type="number" className="input" value={draft.passingMarks} onChange={e => setDraft(d => ({ ...d, passingMarks: Number(e.target.value) }))} /></div>
           <div><label className="label">Total Marks (auto)</label><input type="number" className="input bg-gray-50" readOnly value={questions.reduce((s, q) => s + (q.marks || 4), 0)} /></div>
         </div>
+        <StudentPicker value={roster} onChange={setRoster} disabled={saving}/>
         <QuestionBuilder questions={questions} setQuestions={setQuestions} />
       </Modal>
     </div>

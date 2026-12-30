@@ -35,8 +35,8 @@ async def get_users(
         conditions.append("role = %s")
         params.append(role)
     if search:
-        conditions.append("(name ILIKE %s OR email ILIKE %s OR roll_number ILIKE %s)")
-        params.extend([f"%{search}%"] * 3)
+        conditions.append("(name ILIKE %s OR email ILIKE %s OR roll_number ILIKE %s OR phone ILIKE %s)")
+        params.extend([f"%{search}%"] * 4)
     where = " AND ".join(conditions) or "TRUE"
     total = await User.count(where, params)
     users_db = await User.rows(
@@ -51,7 +51,7 @@ async def get_users(
         completed = [
             a
             for a in attempts
-            if a.status.value in ("submitted", "auto_submitted", "disqualified")
+            if a.status.value in ("submitted", "auto_submitted")
         ]
         avg = (
             round(sum(a.percentage or 0 for a in completed) / len(completed))
@@ -100,6 +100,8 @@ async def update_user(user_id: str, body: dict, current_user: dict) -> dict:
     u = await User.get(user_id, lock=True)
     if not u:
         raise _not_found()
+    if u.role.value != "student":
+        raise HTTPException(403, "Use the administrator account settings for staff")
     if u.is_active and body.get("isActive") is False:
         u.session_version += 1
     for k, v in body.items():
@@ -114,6 +116,8 @@ async def delete_user(user_id: str) -> dict:
     u = await User.get(user_id)
     if not u:
         raise _not_found()
+    if u.role.value != "student":
+        raise HTTPException(403, "Only student accounts can be deleted here")
     await u.delete()
     return {"success": True, "message": "User deleted"}
 

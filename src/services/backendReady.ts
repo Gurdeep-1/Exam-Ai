@@ -1,0 +1,32 @@
+// Only probe when there is user activity after an idle period. Never replay a
+// login, OTP request or edit. Concurrent requests wait for one shared probe.
+export function backendReady(origin: string) {
+  let checked = -Infinity;
+  let pending: Promise<void> | undefined;
+  async function wake() {
+    const deadline = Date.now() + 90_000;
+    while (Date.now() < deadline) {
+      const abort = new AbortController();
+      const timer = setTimeout(() => abort.abort(), Math.min(15_000, deadline - Date.now()));
+      try {
+        const response = await fetch(origin + '/api/health', { signal: abort.signal, cache: 'no-store' });
+        if (response.ok && (await response.json()).database === 'connected') return;
+      } catch {
+        // The host can return HTML or a temporary connection error while starting.
+        if (globalThis.navigator?.onLine === false) break;
+      } finally {
+        clearTimeout(timer);
+      }
+      await new Promise(resolve => setTimeout(resolve, 2_000));
+    }
+    throw new Error('Could not connect to ExamAI. Check your connection and try again.');
+  }
+  return async () => {
+    if (!origin) return;
+    if (Date.now() - checked > 12 * 60_000) {
+      pending ??= wake().finally(() => { pending = undefined; });
+      await pending;
+    }
+    checked = Date.now();
+  };
+}

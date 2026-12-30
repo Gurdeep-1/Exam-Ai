@@ -52,6 +52,8 @@ async def connect_db():
         get_settings().database_url,
         open=False,
         configure=configure_connection,
+        # A hosted database can retire idle connections while the API sleeps.
+        check=AsyncConnectionPool.check_connection if get_settings().is_production else None,
         min_size=1,
         max_size=12,
         kwargs={"row_factory": dict_row},

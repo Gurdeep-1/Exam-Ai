@@ -5,6 +5,7 @@ import { Badge } from '../../components/shared/Badge';
 import { Button } from '../../components/shared/Button';
 import { Modal } from '../../components/shared/Modal';
 import { useToast } from '../../components/shared/Toast';
+import { useCameraPreview } from '../../hooks/useCameraPreview';
 import { useProctor } from '../../hooks/useProctor';
 import { examService } from '../../services/examService';
 import { proctorService, type ProctorFlagItem } from '../../services/proctorService';
@@ -14,12 +15,13 @@ type StudentStatus = 'ok' | 'warn' | 'flag';
 
 function overallStatus(s: ProctorStatus): StudentStatus {
   if (s.faceDetected === 'flag' || s.tabFocus === 'flag' || s.flagCount >= 3) return 'flag';
-  if (s.faceDetected === 'warn' || s.eyeContact !== 'ok' || s.audioNormal !== 'ok' || s.tabFocus === 'warn' || s.flagCount > 0) return 'warn';
+  if ([s.faceDetected, s.eyeContact, s.audioNormal].includes('unavailable')) return 'warn';
+  if (s.faceDetected === 'warn' || ['warn', 'flag'].includes(s.eyeContact) || ['warn', 'flag'].includes(s.audioNormal) || s.tabFocus === 'warn' || s.flagCount > 0) return 'warn';
   return 'ok';
 }
 
 const statusBorder = { ok: 'border-gray-200 dark:border-surface-dark-4', warn: 'border-amber-300', flag: 'border-red-400' };
-const checkColor   = { ok: 'text-green-600', warn: 'text-amber-600', flag: 'text-red-600' };
+const checkColor   = { off: 'text-gray-400', pending: 'text-gray-400', unavailable: 'text-amber-600', ok: 'text-green-600', warn: 'text-amber-600', flag: 'text-red-600' };
 
 export function ProctorPage() {
   const [searchParams] = useSearchParams();
@@ -32,28 +34,38 @@ export function ProctorPage() {
   const [warnMessage, setWarnMessage] = useState('Please keep your face centered and remain on the exam tab.');
 
   useEffect(() => {
-    examService.getExams({ limit: 50 }).then(page => {
-      setExams(page.data);
-      if (!selectedExamId && page.data.length > 0) {
-        const live = page.data.find(e => e.status === 'live') || page.data[0];
-        setSelectedExamId(live.id);
-      }
-    }).catch(() => {});
-  }, [selectedExamId]);
+    let active = true;
+    examService.listAll().then(list => {
+      if (!active) return;
+      setExams(list);
+      const initial = list.find(e => e.id === searchParams.get('examId')) ?? list.find(e => e.status === 'live') ?? list[0];
+      setSelectedExamId(initial?.id ?? '');
+    }).catch(() => { if (active) error('Unable to load exams'); });
+    return () => { active = false; };
+  }, [searchParams, error]);
 
-  const { sessions, recentFlags, totalActive, totalFlagged } = useProctor(selectedExamId || '');
+  const { connected, sessions, recentFlags, totalActive, totalFlagged } = useProctor(selectedExamId || '');
 
   useEffect(() => {
     if (!selectedExamId) return;
-    proctorService.getFlags(selectedExamId).then(setPersistedFlags).catch(() => setPersistedFlags([]));
-  }, [selectedExamId, recentFlags.length]);
+    let active = true;
+    proctorService.getFlags(selectedExamId).then(flags => { if (active) setPersistedFlags(flags); }).catch(() => {});
+    return () => { active = false; };
+  }, [selectedExamId, connected]);
 
-  const sessionList = useMemo(() => Array.from(sessions.values()), [sessions]);
+  useEffect(() => {
+    setPersistedFlags([]);
+    setSelectedStudentId(null);
+  }, [selectedExamId]);
+
+  const sessionList = useMemo(() => Array.from(sessions.values()).filter(s => s.isActive), [sessions]);
   const visible = filter === 'flagged'
-    ? sessionList.filter(s => overallStatus(s.status) !== 'ok')
+    ? sessionList.filter(s => s.status.flagCount > 0 || s.flags.length > 0)
     : sessionList;
 
-  const selectedSession = selectedStudentId ? sessions.get(selectedStudentId) ?? null : null;
+  const selectedSession = sessionList.find(s => s.studentId === selectedStudentId);
+
+  const preview = useCameraPreview(selectedExamId, selectedSession?.studentId);
 
   const handleWarn = async (studentId: string) => {
     if (!selectedExamId) return;
@@ -81,12 +93,15 @@ export function ProctorPage() {
   const handleResolveFlag = async (flagId: string) => {
     try {
       await proctorService.resolveFlag(flagId);
-      setPersistedFlags(prev => prev.map(f => f.id === flagId ? { ...f, resolved: true } : f));
+      const flag = combinedLog.find(f => f.id === flagId);
+      if (flag) setPersistedFlags(prev => [...prev.filter(f => f.id !== flagId), { ...flag, resolved: true }]);
       success('Flag marked resolved');
-    } catch { /* ignore */ }
+    } catch { error('Could not resolve flag'); }
   };
 
-  const combinedLog = recentFlags.length > 0 ? recentFlags : persistedFlags;
+  const flagsById = new Map(recentFlags.map(f => [f.id, f as ProctorFlagItem]));
+  for (const flag of persistedFlags) flagsById.set(flag.id, flag);
+  const combinedLog = [...flagsById.values()].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 
   return (
     <div className="space-y-4 page-enter">
@@ -94,13 +109,13 @@ export function ProctorPage() {
         <div>
           <h1 className="text-2xl font-sora font-extrabold text-gray-900 dark:text-white">Live Proctoring</h1>
           <div className="flex items-center gap-3 mt-0.5">
-            <span className="flex items-center gap-1.5 text-sm text-gray-500"><span className="live-dot" />{totalActive} students active</span>
+            <span className="flex items-center gap-1.5 text-sm text-gray-500">{connected && <span className="live-dot" />}{totalActive} students active</span>
             <span className="text-gray-300">·</span>
             <span className="text-sm text-red-500 font-medium">{totalFlagged} flagged</span>
           </div>
         </div>
-        <div className="flex gap-2 flex-wrap items-center">
-          <select value={selectedExamId} onChange={e => setSelectedExamId(e.target.value)} className="input text-sm py-1.5 w-52">
+        <div className="flex min-w-0 max-sm:w-full gap-2 flex-wrap items-center">
+          <select value={selectedExamId} onChange={e => setSelectedExamId(e.target.value)} className="input text-sm py-1.5 min-w-0 w-full sm:w-52">
             {exams.map(e => <option key={e.id} value={e.id}>{e.title} ({e.status})</option>)}
           </select>
           <Button variant={filter === 'all' ? 'primary' : 'secondary'} size="sm" onClick={() => setFilter('all')}>All Students</Button>
@@ -115,9 +130,11 @@ export function ProctorPage() {
               No active student sessions for this exam right now. When a student joins the exam, their live proctoring card will appear here in real time.
             </div>
           ) : (
-            <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {visible.map(s => {
                 const st = overallStatus(s.status);
+                const checks = [s.status.faceDetected, s.status.eyeContact, s.status.audioNormal];
+                const pending = st === 'ok' && checks.includes('pending');
                 const initials = s.name.split(' ').map(p => p[0]).join('').slice(0, 2).toUpperCase();
                 return (
                   <div key={s.studentId} onClick={() => setSelectedStudentId(s.studentId)}
@@ -128,7 +145,7 @@ export function ProctorPage() {
                       </div>
                       {st !== 'ok' && (
                         <div className={`absolute inset-0 flex items-center justify-center text-xs font-bold text-white gap-1.5 px-2 text-center ${st === 'flag' ? 'bg-red-600/45' : 'bg-amber-500/35'}`}>
-                          <AlertTriangle size={14} /> {s.flags[s.flags.length - 1]?.description || `${s.status.flagCount} flags`}
+                          <AlertTriangle size={14} /> {s.flags[s.flags.length - 1]?.description || (checks.includes('unavailable') ? 'Monitoring unavailable' : `${s.status.flagCount} flags`)}
                         </div>
                       )}
                       <span className="absolute bottom-2 right-2 text-[10px] font-bold px-2 py-0.5 rounded bg-black/60 text-white">
@@ -137,8 +154,8 @@ export function ProctorPage() {
                     </div>
                     <div className="flex items-center justify-between px-3 py-2 bg-white dark:bg-surface-dark">
                       <span className="text-xs font-semibold text-gray-800 dark:text-white truncate">{s.name}</span>
-                      <Badge variant={st === 'ok' ? 'live' : st === 'flag' ? 'flag' : 'amber'}>
-                        {st === 'ok' ? '✓ OK' : st === 'flag' ? '⚠ Flag' : '! Warn'}
+                      <Badge variant={pending ? 'amber' : st === 'ok' ? 'live' : st === 'flag' ? 'flag' : 'amber'}>
+                        {pending ? 'Checking…' : st === 'ok' ? '✓ OK' : st === 'flag' ? '⚠ Flag' : '! Warn'}
                       </Badge>
                     </div>
                   </div>
@@ -152,7 +169,8 @@ export function ProctorPage() {
           <div className="card overflow-hidden">
             <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 dark:border-surface-dark-4">
               <span className="text-sm font-bold text-gray-900 dark:text-white">AI Log</span>
-              <span className="flex items-center gap-1 text-xs text-green-600 font-semibold"><span className="live-dot" />Live</span>
+              {connected ? <span className="flex items-center gap-1 text-xs text-green-600 font-semibold"><span className="live-dot" />Live</span>
+                : <span className="text-xs text-gray-500">{selectedExamId ? 'Connecting…' : 'Offline'}</span>}
             </div>
             <div className="divide-y divide-gray-100 dark:divide-surface-dark-4 max-h-80 overflow-y-auto">
               {combinedLog.length === 0 ? (
@@ -186,10 +204,6 @@ export function ProctorPage() {
           <div className="card p-4 space-y-2">
             <p className="text-xs font-bold uppercase tracking-wide text-gray-400 mb-3">Session Summary</p>
             {[
-              ['Face Detection', 'Active', 'ok'],
-              ['Eye Tracking', 'Active', 'ok'],
-              ['Tab Monitor', 'Active', 'ok'],
-              ['Audio Analysis', 'Active', 'ok'],
               ['Active Students', String(totalActive), 'ok'],
               ['Flagged', String(totalFlagged), totalFlagged > 0 ? 'flag' : 'ok'],
             ].map(([label, val, s]) => (
@@ -212,22 +226,22 @@ export function ProctorPage() {
       >
         {selectedSession && (
           <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="aspect-video bg-gradient-to-br from-gray-900 to-gray-800 rounded-xl flex items-center justify-center relative overflow-hidden">
-                <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-brand-500 to-indigo-500 text-white font-bold text-xl flex items-center justify-center">
-                  {selectedSession.name.split(' ').map(p => p[0]).join('').slice(0, 2)}
-                </div>
-                <div className="absolute top-2 left-2 flex items-center gap-1 bg-red-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-md"><span className="live-dot scale-75" />LIVE</div>
+                {preview ? <>
+                  <img className="h-full w-full object-contain" src={preview} alt="Live camera preview" />
+                  <span className="absolute top-2 left-2 rounded bg-red-600 px-2 py-1 text-[10px] font-bold text-white">LIVE</span>
+                </> : <span className="p-3 text-center text-xs text-gray-300">No camera preview shared</span>}
               </div>
               <div className="space-y-2">
                 <p className="text-xs font-bold uppercase tracking-wide text-gray-400 mb-1">AI Status</p>
                 {[
                   ['Face', selectedSession.status.faceDetected],
-                  ['Eyes', selectedSession.status.eyeContact],
+                  ['Head direction', selectedSession.status.eyeContact],
                   ['Audio', selectedSession.status.audioNormal],
                   ['Tab', selectedSession.status.tabFocus],
                 ].map(([label, val]) => (
-                  <div key={label} className="flex justify-between items-center bg-gray-50 dark:bg-surface-dark-3 rounded-lg px-3 py-2 text-sm">
+                  <div key={label} className="flex flex-wrap gap-1 justify-between items-center bg-gray-50 dark:bg-surface-dark-3 rounded-lg px-3 py-2 text-sm">
                     <span className="text-gray-600 dark:text-gray-400">{label}</span>
                     <span className={`font-semibold uppercase text-xs ${checkColor[val as StudentStatus]}`}>{val}</span>
                   </div>

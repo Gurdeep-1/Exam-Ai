@@ -8,12 +8,13 @@ import asyncio
 import time
 import uuid
 from datetime import UTC, datetime
-from typing import Any, Dict, Optional, Set
+from typing import Any, Dict, Optional
 
 import socketio  # type: ignore[import-untyped]
 from jose import JWTError, jwt
 
 from app.config import get_settings
+from app.notifications import enqueue
 from app.database import transactional
 from app.logger import logger
 from app.models.attempt import (
@@ -36,7 +37,7 @@ sio = socketio.AsyncServer(
 )
 
 # State maps scoped per exam
-_exam_rooms: Dict[str, Set[str]] = {}               # examId -> set of socket IDs
+_exam_rooms: dict[str, dict[str, set[str]]] = {}  # exam -> student -> sockets
 _exam_student_statuses: Dict[str, Dict[str, Any]] = {}  # examId -> {studentId: status_entry}
 
 
@@ -67,6 +68,31 @@ def get_io() -> socketio.AsyncServer:
     return sio
 
 
+async def notify_completion(attempt: Attempt, name: str | None = None) -> None:
+    """Notify connected clients only after the grade has committed."""
+    try:
+        await sio.emit(
+            "exam:completed",
+            {"attemptId": attempt.id},
+            room=f"student:{attempt.exam_id}:{attempt.student_id}",
+        )
+        await sio.emit(
+            "exam:student_submit",
+            {
+                "studentId": attempt.student_id,
+                "name": name,
+                "examId": attempt.exam_id,
+                "attemptId": attempt.id,
+                "score": attempt.score,
+                "percentage": attempt.percentage,
+                "grade": attempt.grade,
+            },
+            room=f"admin:{attempt.exam_id}",
+        )
+    except Exception:
+        logger.exception("Could not broadcast exam completion", attempt_id=attempt.id)
+
+
 @sio.event
 async def connect(sid: str, environ: dict, auth: Optional[dict] = None) -> bool:
     settings = get_settings()
@@ -90,6 +116,8 @@ async def connect(sid: str, environ: dict, auth: Optional[dict] = None) -> bool:
         if not await socket_authorized(payload):
             return False
         await sio.save_session(sid, {"user": payload})
+        if payload.get("role") in ("admin", "superadmin"):
+            await sio.enter_room(sid, "admin:notifications")
         _watchers[sid] = asyncio.create_task(watch_session(sid, payload))
         logger.info("Socket connected", name=payload.get("name"), role=payload.get("role"), sid=sid)
         return True
@@ -99,7 +127,7 @@ async def connect(sid: str, environ: dict, auth: Optional[dict] = None) -> bool:
 
 
 @sio.event
-async def disconnect(sid: str) -> None:
+async def disconnect(sid: str, reason: str | None = None) -> None:
     watcher = _watchers.pop(sid, None)
     if watcher and watcher is not asyncio.current_task():
         watcher.cancel()
@@ -112,11 +140,19 @@ async def disconnect(sid: str) -> None:
     logger.info("Socket disconnected", name=name, sid=sid)
 
     if role == "student":
-        for exam_id, sockets in list(_exam_rooms.items()):
-            if sid in sockets:
+        for exam_id, students in list(_exam_rooms.items()):
+            sockets = students.get(user_id)
+            if sockets and sid in sockets:
                 sockets.discard(sid)
+                if sockets:
+                    continue
+                del students[user_id]
+                if not students:
+                    del _exam_rooms[exam_id]
                 if exam_id in _exam_student_statuses:
                     _exam_student_statuses[exam_id].pop(user_id, None)
+                    if not _exam_student_statuses[exam_id]:
+                        del _exam_student_statuses[exam_id]
                 await sio.emit(
                     "proctor:student_leave",
                     {"studentId": user_id, "name": name, "timestamp": datetime.now(UTC).isoformat()},
@@ -139,20 +175,30 @@ async def on_exam_join(sid: str, data: dict) -> None:
     attempt_id = str(data.get("attemptId") or data.get("attempt_id", ""))
 
     attempt = await Attempt.get(attempt_id)
-    if not attempt or attempt.status != AttemptStatus.in_progress or str(attempt.student_id) != user_id or str(attempt.exam_id) != exam_id:
+    if not attempt or str(attempt.student_id) != user_id or str(attempt.exam_id) != exam_id:
+        return
+    if attempt.status != AttemptStatus.in_progress:
+        await sio.emit("exam:completed", {"attemptId": attempt_id}, to=sid)
         return
 
     await sio.enter_room(sid, f"exam:{exam_id}")
-    await sio.enter_room(sid, f"student:{user_id}")
+    await sio.enter_room(sid, f"student:{exam_id}:{user_id}")
 
-    _exam_rooms.setdefault(exam_id, set()).add(sid)
+    sockets = _exam_rooms.setdefault(exam_id, {}).setdefault(user_id, set())
+    sockets.add(sid)
+    if len(sockets) > 1:
+        return
+    checks = data.get("status") or {}
+    status = {
+        "faceDetected": checks.get("faceDetected", "pending"),
+        "eyeContact": checks.get("eyeContact", "pending"),
+        "audioNormal": checks.get("audioNormal", "pending"),
+        "tabFocus": checks.get("tabFocus", "pending"),
+        "flagCount": len(attempt.flags),
+        "integrityScore": max(0, 100 - len(attempt.flags) * 10),
+    }
     _exam_student_statuses.setdefault(exam_id, {})[user_id] = {
-        "faceDetected": "ok",
-        "eyeContact": "ok",
-        "audioNormal": "ok",
-        "tabFocus": "ok",
-        "flagCount": 0,
-        "integrityScore": 100,
+        **status,
         "name": name,
         "attemptId": attempt_id,
         "lastSeen": datetime.now(UTC).isoformat(),
@@ -167,6 +213,7 @@ async def on_exam_join(sid: str, data: dict) -> None:
             "name": name,
             "examId": exam_id,
             "attemptId": attempt_id,
+            "status": status,
             "timestamp": datetime.now(UTC).isoformat(),
         },
         room=f"admin:{exam_id}",
@@ -208,20 +255,35 @@ async def on_proctor_heartbeat(sid: str, data: dict) -> None:
             )
 
 
-@transactional
+async def notify_termination(exam_id: str, student_id: str, reason: str) -> None:
+    try:
+        await sio.emit(
+            "exam:terminated",
+            {"reason": reason, "timestamp": datetime.now(UTC).isoformat()},
+            room=f"student:{exam_id}:{student_id}",
+        )
+    except Exception:
+        logger.exception("Could not broadcast termination", exam_id=exam_id, student_id=student_id)
+
+
 async def _persist_flag(exam_id: str, attempt_id: str, student_id: str, raw_flag: dict) -> dict:
+    flag, reason = await _record_flag(exam_id, attempt_id, student_id, raw_flag)
+    if reason:
+        await notify_termination(exam_id, student_id, reason)
+    return flag
+
+
+@transactional
+async def _record_flag(exam_id: str, attempt_id: str, student_id: str, raw_flag: dict) -> tuple[dict, str | None]:
     """Record a flag while holding the attempt row lock."""
     flag_type = raw_flag.get("type", "tab_switch")
     severity = raw_flag.get("severity", "medium")
     description = raw_flag.get("description", "")
     flag_id = uuid.uuid4().hex
-    ts_iso = datetime.now(UTC).isoformat()
-
-
     attempt_db = await Attempt.get(attempt_id, lock=True)
-
-    if not attempt_db or attempt_db.status != AttemptStatus.in_progress:
-        return {}
+    if (not attempt_db or attempt_db.status != AttemptStatus.in_progress
+            or str(attempt_db.student_id) != student_id or str(attempt_db.exam_id) != exam_id):
+        return {}, None
     try:
         ft = FlagType(flag_type)
     except ValueError:
@@ -238,29 +300,25 @@ async def _persist_flag(exam_id: str, attempt_id: str, student_id: str, raw_flag
     exam_db = await Exam.get(exam_id)
 
     limit = exam_db.proctor_settings.auto_disqualify_on_flags if exam_db else 0
+    reason = None
     if limit and len(attempt_db.flags) >= limit:
-        if exam_db:
-            attempt_db.compute_grade(exam_db, auto_submitted=True)
-        attempt_db.status = AttemptStatus.disqualified
-        attempt_db.submitted_at = datetime.now(UTC)
-        await sio.emit(
-            "exam:terminated",
-            {"reason": f"Auto-disqualified after {limit} proctoring violations.", "timestamp": ts_iso},
-            room=f"student:{student_id}",
-        )
+        attempt_db.compute_grade(exam_db, auto_submitted=True)
+        attempt_db.disqualify()
+        reason = f"Auto-disqualified after {limit} proctoring violations."
     await attempt_db.save()
+    await enqueue(attempt_db, pf)
 
     return {
         "id": flag_id,
         "attemptId": attempt_id,
         "studentId": student_id,
         "examId": exam_id,
-        "type": flag_type,
-        "severity": severity,
+        "type": ft.value,
+        "severity": sev.value,
         "description": description,
-        "timestamp": ts_iso,
+        "timestamp": pf.timestamp.isoformat(),
         "resolved": False,
-    }
+    }, reason
 
 
 @sio.on("proctor:flag")
@@ -275,10 +333,6 @@ async def on_proctor_flag(sid: str, data: dict) -> None:
     exam_id = str(data.get("examId") or data.get("exam_id", ""))
     attempt_id = str(data.get("attemptId") or data.get("attempt_id", ""))
     raw_flag = data.get("flag", {})
-
-    attempt = await Attempt.get(attempt_id)
-    if not attempt or attempt.status != AttemptStatus.in_progress or str(attempt.student_id) != user_id or str(attempt.exam_id) != exam_id:
-        return
 
     saved_flag = await _persist_flag(exam_id, attempt_id, user_id, raw_flag)
     if not saved_flag:
@@ -332,6 +386,7 @@ async def on_admin_warn_student(sid: str, data: dict) -> None:
         return
 
     student_id = str(data.get("studentId") or data.get("student_id", ""))
+    exam_id = str(data.get("examId") or data.get("exam_id", ""))
     message = data.get("message", "Warning: Suspicious activity detected.")
 
     await sio.emit(
@@ -341,7 +396,7 @@ async def on_admin_warn_student(sid: str, data: dict) -> None:
             "severity": "high",
             "timestamp": datetime.now(UTC).isoformat(),
         },
-        room=f"student:{student_id}",
+        room=f"student:{exam_id}:{student_id}",
     )
     logger.warning("Admin warned student", student_id=student_id, message=message)
 
@@ -359,3 +414,29 @@ async def on_admin_terminate(sid: str, data: dict) -> None:
 
     from app.controllers.proctor import terminate_student
     await terminate_student(student_id, exam_id, reason)
+
+
+@sio.on("preview:request")
+async def preview_request(sid: str, data: dict):
+    """Relay one opt-in preview frame back to the requesting proctor only."""
+    user = (await sio.get_session(sid)).get("user", {})
+    exam_id, student_id = str(data.get("examId", "")), str(data.get("studentId", ""))
+    if user.get("role") not in ("admin", "superadmin") or f"admin:{exam_id}" not in sio.rooms(sid):
+        return None
+    sockets = list(_exam_rooms.get(exam_id, {}).get(student_id, set()))
+    if not sockets:
+        return None
+    active = await Attempt.first(
+        "exam_id = %s AND student_id = %s AND status = 'in_progress'", (exam_id, student_id)
+    )
+    if not active:
+        return None
+    for target in sockets:
+        try:
+            frame = await sio.call("preview:frame", {"attemptId": str(active.id)}, to=target, timeout=1)
+        except socketio.exceptions.TimeoutError:
+            continue
+        if (isinstance(frame, str) and len(frame) <= 100_000 and frame.startswith("data:image/jpeg;base64,")
+                and target in _exam_rooms.get(exam_id, {}).get(student_id, set())):
+            return frame
+    return None

@@ -88,7 +88,7 @@ export function StudentsPage() {
 
   return (
     <div className="space-y-5 page-enter">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-sora font-extrabold text-gray-900 dark:text-white">Students</h1>
           <p className="text-sm text-gray-500 mt-0.5">Manage student accounts and monitor performance</p>
@@ -99,13 +99,13 @@ export function StudentsPage() {
       <div className="flex items-center gap-2 bg-white dark:bg-surface-dark rounded-xl border border-gray-200 dark:border-surface-dark-4 px-4 py-2.5 max-w-sm shadow-card">
         <Search size={14} className="text-gray-400" />
         <input value={search} onChange={e => setSearch(e.target.value)}
-          placeholder="Search by name, email or roll number…"
-          className="bg-transparent text-sm outline-none flex-1 text-gray-700 dark:text-gray-300 placeholder:text-gray-400" />
+          placeholder="Search by name, contact or roll number…"
+          className="bg-transparent text-sm outline-none flex-1 min-w-0 text-gray-700 dark:text-gray-300 placeholder:text-gray-400" />
       </div>
 
-      <div className="card overflow-hidden">
+      <div className="card overflow-x-auto">
         <table className="table-base">
-          <thead><tr><th>Student</th><th>Roll No.</th><th>Email</th><th>Exams</th><th>Avg Score</th><th>Integrity</th><th>Status</th><th></th></tr></thead>
+          <thead><tr><th>Student</th><th>Roll No.</th><th>Contact</th><th>Exams</th><th>Avg Score</th><th>Integrity</th><th>Status</th><th></th></tr></thead>
           <tbody>
             {loading ? (
               <tr><td colSpan={8} className="text-center py-8 text-sm text-gray-400"><Loader2 size={14} className="inline animate-spin mr-2" />Loading students…</td></tr>
@@ -126,12 +126,12 @@ export function StudentsPage() {
                       <span className="font-medium text-gray-900 dark:text-white">{s.name}</span>
                     </div>
                   </td>
-                  <td className="font-mono text-xs">{s.rollNumber || '—'}</td>
-                  <td className="text-xs text-gray-500">{s.email}</td>
-                  <td>{examsTaken}</td>
-                  <td><span className={`font-semibold ${avg >= 80 ? 'text-green-600' : avg >= 60 ? 'text-amber-600' : 'text-gray-500'}`}>{examsTaken ? `${avg}%` : '—'}</span></td>
-                  <td><IntegrityBar value={integrity} /></td>
-                  <td><Badge variant={flagged ? 'flag' : (s.isActive === false ? 'ended' : 'live')}>{flagged ? 'Flagged' : s.isActive === false ? 'Inactive' : 'Active'}</Badge></td>
+                  <td data-label="Roll No." className="font-mono text-xs">{s.rollNumber || '—'}</td>
+                  <td data-label="Contact" className="text-xs text-gray-500">{s.email || s.phone}</td>
+                  <td data-label="Exams">{examsTaken}</td>
+                  <td data-label="Avg Score"><span className={`font-semibold ${avg >= 80 ? 'text-green-600' : avg >= 60 ? 'text-amber-600' : 'text-gray-500'}`}>{examsTaken ? `${avg}%` : '—'}</span></td>
+                  <td data-label="Integrity"><IntegrityBar value={integrity} /></td>
+                  <td data-label="Status"><Badge variant={flagged ? 'flag' : (s.isActive === false ? 'ended' : 'live')}>{flagged ? 'Flagged' : s.isActive === false ? 'Inactive' : 'Active'}</Badge></td>
                   <td><Button variant="secondary" size="sm">View</Button></td>
                 </tr>
               );
@@ -153,7 +153,7 @@ export function StudentsPage() {
       >
         {selected && (
           <div className="space-y-4">
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 min-[420px]:grid-cols-3 gap-3">
               {[
                 ['Exams Taken', selected.stats?.examsTaken ?? 0],
                 ['Avg Score', `${selected.stats?.avgPercentage ?? 0}%`],
@@ -173,7 +173,8 @@ export function StudentsPage() {
               </div>
             </div>
             <div className="text-xs text-gray-500 space-y-1">
-              <p><strong>Email:</strong> {selected.email}</p>
+              <p><strong>Contact</strong> {selected.email || selected.phone}</p>
+              {selected.institution && <p><strong>Institution</strong> {selected.institution}</p>}
               <p><strong>Roll Number:</strong> {selected.rollNumber || 'Not assigned'}</p>
               <p><strong>Flags Recorded:</strong> {selected.stats?.flagCount ?? 0}</p>
             </div>

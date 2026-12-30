@@ -18,7 +18,14 @@ export interface UserStatsSummary {
   activeInExam: number;
 }
 
+export type RosterStudent = Pick<User, 'id' | 'name' | 'rollNumber' | 'institution'> & { contact: string };
+
 export const userService = {
+  async roster() {
+    const { data } = await api.get<{ data: RosterStudent[] }>('/users/roster');
+    return data.data;
+  },
+
   async getUsers(params?: { role?: string; page?: number; limit?: number; search?: string }) {
     const { data } = await api.get<{ data: PaginatedResponse<UserWithStats> }>('/users', { params });
     return data.data;

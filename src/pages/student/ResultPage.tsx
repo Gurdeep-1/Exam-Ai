@@ -19,6 +19,7 @@ export function ResultPage() {
   const [totalMarks, setTotalMarks] = useState(0);
   const [percentage, setPercentage] = useState(0);
   const [grade, setGrade] = useState('—');
+  const [disqualified, setDisqualified] = useState(false);
   const [passed, setPassed] = useState(false);
   const [integrityScore, setIntegrityScore] = useState(100);
   const [flagsCount, setFlagsCount] = useState(0);
@@ -38,6 +39,7 @@ export function ResultPage() {
         const { attempt, exam, questionResults } = await resultService.getStudentResult(attemptId);
         if (!isMounted) return;
 
+        setDisqualified(attempt.status === 'disqualified');
         setExamTitle(exam?.title || 'Exam');
         setExamGrade(exam?.grade || '');
         setExamSubject(exam?.subject || '');
@@ -91,6 +93,20 @@ export function ResultPage() {
           Back to Dashboard
         </Button>
       </div>
+    );
+  }
+
+  if (disqualified) {
+    return (
+      <main className="min-h-screen grid place-items-center bg-surface-2 p-5 dark:bg-surface-dark-2">
+        <section className="card max-w-md space-y-4 p-8 text-center">
+          <ShieldAlert className="mx-auto text-red-600" size={36} />
+          <h1 className="text-2xl font-bold">Attempt disqualified</h1>
+          <p className="font-semibold">{examTitle}</p>
+          <p className="text-sm text-gray-500">This attempt has no official grade or rank. Contact your exam administrator for a review.</p>
+          <Button onClick={() => navigate('/student')}>Back to Dashboard</Button>
+        </section>
+      </main>
     );
   }
 

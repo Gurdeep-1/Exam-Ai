@@ -34,7 +34,7 @@ export function Modal({ open, onClose, title, children, footer, size = 'md', clo
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-fade-in"
+      className="modal-overlay fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-fade-in"
       onClick={closeOnOverlay ? (e) => { if (e.target === e.currentTarget) onClose(); } : undefined}
     >
       <div
@@ -59,7 +59,7 @@ export function Modal({ open, onClose, title, children, footer, size = 'md', clo
 
         {/* Footer */}
         {footer && (
-          <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-gray-100 dark:border-surface-dark-4 flex-shrink-0">
+          <div className="modal-actions flex items-center justify-end gap-3 px-6 py-4 border-t border-gray-100 dark:border-surface-dark-4 flex-shrink-0">
             {footer}
           </div>
         )}

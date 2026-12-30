@@ -2,18 +2,18 @@ import { useNavigate } from 'react-router-dom';
 import { Shield, Zap, BarChart2, Lock, CheckCircle, Users, ArrowRight } from 'lucide-react';
 
 const FEATURES = [
-  { icon: Shield,    title: 'AI Proctoring Engine',   color: 'from-blue-500 to-indigo-500',   desc: '18+ real-time checks: face detection, eye tracking, audio analysis, tab monitoring — all running simultaneously.' },
+  { icon: Shield,    title: 'AI Proctoring Engine',   color: 'from-blue-500 to-indigo-500',   desc: 'Choose face detection, head direction, sound level and tab checks for new exams.' },
   { icon: BarChart2, title: 'Instant Auto-Grading',   color: 'from-purple-500 to-pink-500',   desc: 'Results appear the moment you submit. Answers matched against the key with full question-by-question review.' },
-  { icon: Lock,      title: 'Zero Data Leakage',      color: 'from-teal-500 to-cyan-500',     desc: 'JWT in memory only. HTTPS enforced. Rate-limited APIs, helmet headers, bcrypt passwords, input validation.' },
-  { icon: Zap,       title: 'Real-time Socket Events',color: 'from-amber-500 to-orange-500',  desc: 'Admins watch live feeds, receive flag alerts, and can warn or terminate students — all via Socket.IO.' },
-  { icon: Users,     title: 'Multi-role Access',      color: 'from-rose-500 to-red-500',      desc: 'Separate portals for super-admins, admins, and students with JWT-based role-guard on every route.' },
-  { icon: CheckCircle,title: 'MCQ Exam Builder',      color: 'from-green-500 to-emerald-500', desc: 'Create exams, add unlimited MCQs, mark the answer key, set duration and schedule — all from one modal.' },
+  { icon: Lock,      title: 'Account Controls',      color: 'from-teal-500 to-cyan-500',     desc: 'Administrators can deactivate accounts. Students can access their own attempts and results.' },
+  { icon: Zap,       title: 'Real-time Socket Events',color: 'from-amber-500 to-orange-500',  desc: 'Proctors can review flags, view shared camera previews, warn students and end attempts.' },
+  { icon: Users,     title: 'Multi-role Access',      color: 'from-rose-500 to-red-500',      desc: 'Students and administrators have separate dashboards for their work.' },
+  { icon: CheckCircle,title: 'MCQ Exam Builder',      color: 'from-green-500 to-emerald-500', desc: 'Create exams, add MCQs, mark the answer key, set duration and schedule — all from one modal.' },
 ];
 
 const STEPS = [
   { n: '01', title: 'Create Exam', desc: 'Admin builds the MCQ paper, sets the answer key, duration, and schedules it for a class.' },
-  { n: '02', title: 'Invite Students', desc: 'Students receive a secure link. They verify their camera and mic, agree to the rules, and start.' },
-  { n: '03', title: 'AI Monitors', desc: 'The proctoring engine runs 18+ checks simultaneously. Flags are sent live to admins via Socket.IO.' },
+  { n: '02', title: 'Prepare for the exam', desc: 'Students sign in, check required devices, review the rules and start an available exam.' },
+  { n: '03', title: 'AI Monitors', desc: 'Enabled checks run in the browser and send flags to proctors for review.' },
   { n: '04', title: 'Instant Results', desc: 'On submission, answers are auto-graded. Score, grade, and full review are shown immediately.' },
 ];
 
@@ -61,7 +61,7 @@ export function HomePage() {
               The Future of<br/><span className="text-gradient">Secure Online</span><br/>Examinations
             </h1>
             <p className="text-lg text-gray-500 dark:text-gray-400 mb-8 leading-relaxed">
-              ExamAI is a full-stack exam platform built with a clean multi-layer architecture — React, TypeScript, FastAPI, Socket.IO, JWT auth, MongoDB/Beanie, and Tailwind CSS.
+              Schedule assessments, monitor active exams and review results. Students can also practice math and reasoning at their own pace.
             </p>
             <div className="flex gap-3 flex-wrap">
               <button onClick={() => navigate('/login', { state: { role: 'admin' } })}
@@ -72,9 +72,13 @@ export function HomePage() {
                 className="flex items-center gap-2 px-6 py-3 bg-white dark:bg-surface-dark border border-gray-200 dark:border-surface-dark-4 text-gray-700 dark:text-gray-300 font-semibold rounded-xl transition-all hover:bg-gray-50 hover:shadow-panel">
                 Student Portal
               </button>
+              <button onClick={() => navigate('/login', { state: { register: true } })}
+                className="text-sm font-semibold text-brand-600 dark:text-brand-400 hover:underline">
+                Create student account
+              </button>
             </div>
             <div className="flex items-center gap-6 mt-10">
-              {[['500+','Institutions'],['2M+','Exams'],['18+','AI Checks'],['99.9%','Uptime']].map(([n,l]) => (
+              {[['Live','Monitoring'],['Auto','Grading'],['Daily','Challenges'],['CSV','Reports']].map(([n,l]) => (
                 <div key={l}><p className="font-sora text-xl font-extrabold text-gray-900 dark:text-white">{n}</p><p className="text-xs text-gray-400">{l}</p></div>
               ))}
             </div>
@@ -130,7 +134,7 @@ export function HomePage() {
           <h2 className="font-sora text-3xl font-extrabold text-white mb-3">Built with a real stack</h2>
           <p className="text-gray-400 mb-10">No single-file hacks. Proper separation of concerns, typed throughout.</p>
           <div className="flex flex-wrap justify-center gap-3">
-            {['React 18','TypeScript','Vite','Tailwind CSS','React Router','TensorFlow.js','BlazeFace','React Hook Form','FastAPI','Python','Socket.IO','JWT','bcrypt','Beanie ODM','MongoDB','Pydantic','SlowAPI','Structlog','Recharts','Lucide'].map(t => (
+            {['React 18','TypeScript','Vite','Tailwind CSS','React Router','TensorFlow.js','BlazeFace','React Hook Form','FastAPI','Python','Socket.IO','JWT','bcrypt','PostgreSQL','Pydantic','SlowAPI','Structlog','Recharts','Lucide'].map(t => (
               <span key={t} className="px-3.5 py-1.5 bg-white/10 border border-white/15 text-white/80 text-sm font-medium rounded-xl">
                 {t}
               </span>
