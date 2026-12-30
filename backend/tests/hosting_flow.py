@@ -26,7 +26,7 @@ def main():
     ) as server:
         frontend = f"http://127.0.0.1:{server.server_port}"
         with test_server(client_url=frontend + "/") as (api, password):
-            env = {**os.environ, "VITE_BACKEND_URL": api, "NODE_ENV": "production"}
+            env = {**os.environ, "VITE_BACKEND_URL": api + "/", "NODE_ENV": "production"}
             subprocess.run(["node", "node_modules/vite/bin/vite.js", "build", "--outDir", folder],
                            cwd=ROOT, env=env, check=True, stdout=subprocess.DEVNULL, timeout=90)
             thread = Thread(target=server.serve_forever, daemon=True)

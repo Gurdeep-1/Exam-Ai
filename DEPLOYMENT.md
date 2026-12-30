@@ -8,26 +8,80 @@ Use this configuration for a personal, non-commercial pilot with synthetic stude
 - Keep SMS and paid add-ons disabled. Use the included provider domains. No custom domain or external uptime monitor is needed.
 - Render Free can sleep after 15 idle minutes and may take about a minute to restart. Background grading and queued messages pause while the process is asleep. Its free PostgreSQL database expires after 30 days. The included blueprint provisions only the API and uses an external PostgreSQL URL.
 
-## Connect the three services
+## Manual deployment for this repository
 
-1. Use a private repository containing the complete source at its root. Review pending and untracked files before pushing. Include the SQL migrations, scripts, dotfiles, render.yaml and vercel.json. Keep private environment files and database exports outside Git. Select this same branch on both hosts.
-2. Create a **Neon Free** PostgreSQL project near Singapore where available. Copy the direct PostgreSQL connection URL including TLS options. Store this as a secret only in Render. Use a fresh staging database. If reusing any database, take a backup and verify restoration in a separate database first. Local accounts and results do not transfer automatically.
-3. In Render choose **New → Blueprint** and select the repository. Review the [blueprint](render.yaml) before applying. It specifies one Free Python web service in Singapore, one worker, manual deployments and a database health check. Supply the private values below in Render. If the Vercel address is unknown, use `https://examai.invalid` as a temporary CLIENT_URL and replace it in step 5.
-4. When the API starts, open its HTTPS address with `/api/health` appended. Check for `"database":"connected"`. In Vercel import the same repository at its root using the Vite preset. Set **VITE_BACKEND_URL** to the exact public Render HTTPS origin with no trailing slash, path or `/api`. The Vercel build checks this value. Deploy the frontend.
-5. Copy the stable Vercel production origin into **CLIENT_URL** in Render and redeploy the API. Use the HTTPS origin without a path. This configures invitations, browser requests and WebSockets. Preview URLs are separate origins. If the API address changes, update VITE_BACKEND_URL and rebuild the frontend.
+Use the existing [Gurdeep-1/Exam-Ai](https://github.com/Gurdeep-1/Exam-Ai) repository, branch `feat/fastapi-migration-and-live-proctoring`, and existing Vercel project `exam-ai-aapu`. The current `main` branch has the legacy Node/MongoDB application. Leave that production deployment unchanged. Do not use the old Render address in its README. The preview build needs a separate FastAPI URL.
 
-### Render inputs
+### 1. Create the database
 
-| Variable | Value |
+In the [Neon console](https://console.neon.tech/) create a Free project near Singapore if available. Choose PostgreSQL 17 if offered. Click **Connect**, select the database and role, turn connection pooling off and copy the direct PostgreSQL URL including SSL options. Keep it private. ExamAI has its own connection pool. See [Neon's connection guide](https://neon.com/docs/connect/connect-from-any-app).
+
+Use a fresh staging database. The API creates its tables and the first superadmin on startup. Local accounts and results stay local. If reusing a database, take and restore a backup in a separate database first. Never set TEST_DATABASE_URL to the hosted app database.
+
+### 2. Create the API from the existing GitHub branch
+
+In [Render](https://dashboard.render.com/) choose **New → Blueprint**, connect the repository and select the feature branch above. The [Blueprint file](render.yaml) is at the repository root. Verify the branch, one Free web service, no extra services and no payment before applying. Choose a unique name if the default is unavailable. [Render's Blueprint instructions](https://render.com/docs/infrastructure-as-code) explain the setup.
+
+Use the following private values when prompted. Generate the two keys on your own computer by running `openssl rand -hex 32` twice. Keep both in a password manager. JWT_SECRET also protects enrolled authenticator keys.
+
+| Key | Render value |
 |---|---|
-| DATABASE_URL | Direct PostgreSQL URL from step 2 |
-| CLIENT_URL | Stable Vercel frontend HTTPS origin |
-| JWT_SECRET and JWT_REFRESH_SECRET | Generate two distinct values privately by running `openssl rand -hex 32` twice. Preserve them securely. JWT_SECRET also protects authenticator keys. |
-| BOOTSTRAP_ADMIN_NAME | First administrator's full name |
-| BOOTSTRAP_ADMIN_EMAIL | First administrator's email |
-| BOOTSTRAP_ADMIN_PASSWORD | Unique password stored in a password manager, up to 72 UTF-8 bytes |
+| DATABASE_URL | Direct Neon URL |
+| CLIENT_URL | Use the stable Vercel branch origin if known. Otherwise use `https://examai.invalid` temporarily until step 5. Login from a browser will be unavailable until you replace it. |
+| JWT_SECRET | First generated value |
+| JWT_REFRESH_SECRET | Second generated value |
+| BOOTSTRAP_ADMIN_NAME | Full administrator name |
+| BOOTSTRAP_ADMIN_EMAIL | Administrator email |
+| BOOTSTRAP_ADMIN_PASSWORD | Unique password, preferably 16 or more characters, maximum 72 UTF-8 bytes |
 
-The server applies numbered migrations on startup. An empty database gets its first superadmin. Changing bootstrap values later does not change stored account credentials. The backend runs one worker because live proctor rooms are in memory.
+The Blueprint sets NODE_ENV to production, uses a single worker for live proctor rooms and disables automatic code deployment. If setting up a **Web Service** manually instead, use the same branch, the Python runtime, Singapore and the Free instance. Leave Root Directory empty and enter the variables above plus `NODE_ENV=production`. Use these values from [render.yaml](render.yaml).
+
+| Field | Value |
+|---|---|
+| Build Command | `pip install -r backend/requirements.txt` |
+| Start Command | `cd backend && exec uvicorn main:socket_app --host 0.0.0.0 --port $PORT --workers 1` |
+| Health Check Path | `/api/health` |
+| Auto-Deploy | Off |
+
+After Render is live, copy the new **public service URL**. Open it with `/api/health` appended. You should see `"status":"ok"` and `"database":"connected"`. The bare API root can return 404. For a second check, run the following in this updated project folder. Replace the example hostname with the real one.
+
+```sh
+npm run check:deployment -- https://YOUR-API.onrender.com
+```
+
+The check verifies the health response and sign-in configuration. Email and SMS can both be false. If you get HTML or no database field, recheck the service and branch.
+
+### 3. Fix the failed Vercel Preview configuration
+
+Open [the existing Vercel project](https://vercel.com/gurdeep-1s-projects/exam-ai-aapu). Under **Settings → Environment Variables**, add `VITE_BACKEND_URL` for **Preview**, preferably restricted to the feature branch. Its value is the public Render HTTPS origin only, e.g. `https://YOUR-API.onrender.com`. Do not include `/api`, a dashboard link, database credentials or quotation marks. All VITE_ values become public.
+
+Use the repository root, Vite preset, and the install, build and output settings in [vercel.json](vercel.json). Remove project-level command overrides if they conflict. Save before pushing. The [variable applies to a new build](https://vercel.com/docs/environment-variables), so a previously failed preview does not update in place.
+
+### 4. Publish the tested fixes when ready
+
+The previous remote branch already contains the Blueprint and can be used for step 2. The latest fixes must also reach both hosts. In the project directory check the branch and commit, then push when ready to trigger the connected Vercel Preview build and GitHub verification.
+
+```sh
+git status -sb
+git log -1 --oneline
+git push origin feat/fastapi-migration-and-live-proctoring
+```
+
+If the push is rejected, reconcile the remote changes before proceeding. Do not force-push. In Render select **Manual Deploy → Deploy latest commit** on that same branch. Verify both hosts show the new Git commit. If Vercel missed the push, create a deployment for the latest branch commit. When only a variable changed, redeploy the latest preview. Avoid redeploying the old failed commit after updating code. See [Render manual deployments](https://render.com/docs/deploys) and [Vercel deployments](https://vercel.com/docs/deployments/managing-deployments).
+
+### 5. Connect the browser and test
+
+On the ready preview, copy the [stable Git branch URL](https://vercel.com/docs/deployments/generated-urls) under Domains. Pick the alias for this exact feature branch, not a different branch, a single-build hash or the dashboard URL. Use the same alias to open ExamAI. If Vercel requires viewer sign-in, sign in privately.
+
+Set `CLIENT_URL` in Render to that HTTPS origin with no path. Save and deploy the API again. Use these checks with your own addresses, in this order.
+
+```sh
+npm run check:deployment -- https://YOUR-API.onrender.com https://YOUR-BRANCH.vercel.app
+```
+
+This checks the API and browser cross-origin permissions, including the sign-in preflight. It never submits a login. It cannot verify an actual user session, the Vercel build's embedded URL or the WebSocket connection. Perform the browser test below. Check the new commit on GitHub for **verify**, **Vercel Preview Comments** and **Vercel**. A previous commit keeps its own status.
+
+If the site opens but login stalls, compare the browser address with CLIENT_URL, confirm the Preview variable, then check Render logs. After a Vercel variable change rebuild the frontend. After a Render variable change redeploy the backend. If a release fails, keep the existing production site and restore the last working preview and matching API version. Review migration compatibility before rolling back.
 
 ## First test with no email or SMS account
 

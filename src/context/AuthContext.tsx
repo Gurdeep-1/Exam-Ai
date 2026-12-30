@@ -65,81 +65,34 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(authReducer, initialState);
 
-  // Rehydrate from storage on mount
+  // The health probe and HTTP request already have bounded timeouts. Keep
+  // the requested route mounted until the backend has finished waking up.
   useEffect(() => {
-    let mounted = true;
-    const timeout = setTimeout(() => {
-      if (!mounted) return;
-      // Safety timeout: if rehydration takes too long, just logout
-      console.warn('[Auth] Rehydration timeout, logging out');
-      dispatch({ type: 'LOGOUT' });
-    }, 5000);
-
-    (async () => {
+    let active = true;
+    async function restore() {
       try {
         const stored = tokenStorage.get();
-        if (stored?.token && stored?.user) {
-          if (!mounted) return;
-          dispatch({
-            type: 'LOGIN_SUCCESS',
-            payload: { user: stored.user, token: stored.token, refreshToken: stored.refreshToken ?? '' },
-          });
-          clearTimeout(timeout);
+        if (stored?.token && stored.user) {
+          dispatch({ type: 'LOGIN_SUCCESS', payload: stored });
           return;
         }
-
-        // Try session rehydration using stored user + refresh token (sessionStorage)
-        try {
-          const userJson = sessionStorage.getItem('examai_user');
-          const refreshToken = sessionStorage.getItem('examai_refresh');
-          if (userJson && refreshToken) {
-            // Exchange refresh token for a fresh access token
-            try {
-              const resp = await authService.refresh(refreshToken);
-              if (!mounted) return;
-              const auth = { ...resp, user: resp.user ?? JSON.parse(userJson) };
-              tokenStorage.set(auth);
-              dispatch({ type: 'LOGIN_SUCCESS', payload: auth });
-              clearTimeout(timeout);
-              return;
-            } catch (e) {
-              console.warn('[Auth] Session refresh failed:', (e as Error).message);
-              // fallthrough to logout
-            }
-          }
-        } catch (e) {
-          console.warn('[Auth] Session storage error:', (e as Error).message);
+        const refresh = sessionStorage.getItem('examai_refresh');
+        if (refresh && tokenStorage.hadSession()) {
+          const auth = await authService.refresh(refresh);
+          if (!active || sessionStorage.getItem('examai_refresh') !== refresh) return;
+          tokenStorage.set(auth);
+          dispatch({ type: 'LOGIN_SUCCESS', payload: auth });
+          return;
         }
-
-        if (!mounted) return;
-        dispatch({ type: 'LOGOUT' });
-        clearTimeout(timeout);
       } catch (err) {
-        console.error('[Auth] Rehydration error:', err);
-        if (mounted) {
-          dispatch({ type: 'LOGOUT' });
-          clearTimeout(timeout);
-        }
+        if (!active) return;
+        if ((err as { statusCode?: number }).statusCode === 401) tokenStorage.clear();
       }
-    })();
-    return () => { 
-      mounted = false;
-      clearTimeout(timeout);
-    };
+      if (active) dispatch({ type: 'LOGOUT' });
+    }
+    void restore();
+    return () => { active = false; };
   }, []);
-
-  // Auto-refresh token 5 minutes before expiry
-  useEffect(() => {
-    if (!state.token) return;
-    const payload = parseJwt(state.token);
-    if (!payload?.exp) return;
-    const expVal = typeof payload.exp === 'number' ? payload.exp : Number(payload.exp);
-    if (Number.isNaN(expVal)) { logout(); return; }
-    const remaining = expVal * 1000 - Date.now();
-    const msUntilRefresh = Math.max(1000, remaining - Math.min(5 * 60 * 1000, remaining / 3));
-    const timer = setTimeout(refreshToken, msUntilRefresh);
-    return () => clearTimeout(timer);
-  }, [state.token]);
 
   const finishLogin = useCallback((response: AuthResponse) => {
     tokenStorage.set(response);
@@ -166,18 +119,41 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshToken = useCallback(async () => {
+    const stored = tokenStorage.get();
+    if (!stored?.refreshToken) return;
     try {
-      const stored = tokenStorage.get();
-      if (!stored?.refreshToken) { logout(); return; }
       const renewed = await authService.refresh(stored.refreshToken);
       if (tokenStorage.get()?.refreshToken !== stored.refreshToken) return;
-      const { token } = renewed;
-      tokenStorage.set({ ...stored, ...renewed });
-      dispatch({ type: 'REFRESH_TOKEN', payload: token });
-    } catch {
-      logout();
+      tokenStorage.set(renewed);
+      dispatch({ type: 'REFRESH_TOKEN', payload: renewed.token });
+    } catch (err) {
+      if (tokenStorage.get()?.refreshToken !== stored.refreshToken) return;
+      if ((err as { statusCode?: number }).statusCode === 401) {
+        logout();
+      } else {
+        // A temporary connection failure must not sign a student out mid-exam.
+        throw err;
+      }
     }
   }, [logout]);
+
+  useEffect(() => {
+    if (!state.token) return;
+    const expiry = Number(parseJwt(state.token)?.exp);
+    if (!Number.isFinite(expiry)) { logout(); return; }
+    const remaining = expiry * 1000 - Date.now();
+    const delay = Math.max(1000, remaining - Math.min(300_000, remaining / 3));
+    let active = true;
+    const renew = async () => {
+      try {
+        await refreshToken();
+      } catch {
+        if (active) timer = setTimeout(renew, 30_000);
+      }
+    };
+    let timer = setTimeout(renew, delay);
+    return () => { active = false; clearTimeout(timer); };
+  }, [state.token, refreshToken, logout]);
 
   const updateUser = useCallback((data: Partial<User>) => {
     dispatch({ type: 'UPDATE_USER', payload: data });

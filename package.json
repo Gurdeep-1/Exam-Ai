@@ -18,6 +18,7 @@
     "lint": "eslint src --ext .ts,.tsx",
     "test": "vitest",
     "test:delivery": "cd backend/tests && ../venv/bin/python -m unittest -v test_notifications test_delivery_loopback",
+    "check:deployment": "node scripts/check-deployment.mjs",
     "check:delivery": "cd backend && venv/bin/python -m app.notifications",
     "test:load": "backend/venv/bin/python backend/tests/exam_load.py",
     "test:hosting": "backend/venv/bin/python backend/tests/hosting_flow.py",

@@ -1,13 +1,12 @@
 import axios, { type AxiosInstance, type AxiosError } from 'axios';
-import { backendReady } from './backendReady';
+import { backendOrigin, backendReady } from './backendReady';
 import { installExamTransport } from './examTransport';
 import { tokenStorage } from '../utils/tokenStorage';
 import type { ApiResponse, ApiError } from '../types';
 
 // ── Instance ───────────────────────────────────────────────
-const origin = (import.meta.env.VITE_BACKEND_URL || '').replace(/\/$/, '');
-const waitForServer = backendReady(origin);
-const apiBaseUrl = origin + '/api';
+const waitForServer = backendReady(backendOrigin);
+const apiBaseUrl = backendOrigin + '/api';
 const api: AxiosInstance = axios.create({
   baseURL:        apiBaseUrl,
   timeout:        15000,
@@ -25,7 +24,7 @@ api.interceptors.request.use(
   async (config) => {
     await waitForServer();
     const stored = tokenStorage.get();
-    if (stored?.token) {
+    if (stored?.token && !config.headers.has('Authorization')) {
       config.headers['Authorization'] = `Bearer ${stored.token}`;
     }
     // Add request ID for tracing (use global crypto when available)

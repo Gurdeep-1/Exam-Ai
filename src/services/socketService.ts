@@ -1,11 +1,12 @@
 import { io, Socket } from 'socket.io-client';
+import { backendOrigin } from './backendReady';
 import { tokenStorage } from '../utils/tokenStorage';
 import type { ProctorStatus, ProctoringFlag } from '../types';
 
 let socket: Socket | null = null;
 
 export function openSocket(): Socket {
-  const client = io(import.meta.env.VITE_BACKEND_URL || window.location.origin, {
+  const client = io(backendOrigin || window.location.origin, {
     auth: (cb) => cb({ token: tokenStorage.get()?.token }),
     transports: ['websocket', 'polling'],
     reconnection: true,

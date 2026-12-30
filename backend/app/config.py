@@ -35,9 +35,17 @@ class Settings(BaseSettings):
         origin = value.strip().rstrip("/")
         parsed = urlsplit(origin)
         if (parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username is not None
-                or parsed.path or parsed.query or parsed.fragment or any(c.isspace() for c in origin)):
+                or parsed.path or "?" in origin or "#" in origin or any(c.isspace() for c in origin)
+                or parsed.netloc.endswith(":") or "\\" in origin):
             raise ValueError("Use the frontend origin without a path for CLIENT_URL")
-        return origin
+        # Match browser Origin serialization for both CORS and Socket.IO.
+        host = parsed.hostname.encode("idna").decode("ascii")
+        if ":" in host:
+            host = f"[{host}]"
+        port = parsed.port
+        default = 443 if parsed.scheme == "https" else 80
+        suffix = f":{port}" if port is not None and port != default else ""
+        return f"{parsed.scheme}://{host}{suffix}"
 
     # ── Database ──────────────────────────────────────────
     database_url: str = "postgresql:///examai"

@@ -1,3 +1,7 @@
+// Keep REST and Socket.IO on exactly the same origin, including when an
+// address is pasted from the hosting dashboard with a trailing slash.
+export const backendOrigin = (import.meta.env.VITE_BACKEND_URL || '').trim().replace(/\/$/, '');
+
 // Only probe when there is user activity after an idle period. Never replay a
 // login, OTP request or edit. Concurrent requests wait for one shared probe.
 export function backendReady(origin: string) {

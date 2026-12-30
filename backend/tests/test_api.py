@@ -85,6 +85,19 @@ class TestExamAIFastAPI(unittest.TestCase):
         self.assertTrue(body["success"])
         return body["data"]
 
+    def test_client_url_matches_browser_origin(self):
+        from app.config import Settings
+        for value, expected in [
+            ("  https://ExamAI.Example.Org:443/ ", "https://examai.example.org"),
+            ("http://localhost:3000/", "http://localhost:3000"),
+            ("http://[::1]:5001/", "http://[::1]:5001"),
+        ]:
+            self.assertEqual(Settings(_env_file=None, client_url=value).client_url, expected)
+        for invalid in ["https://example.org:bad", "https://example.org/login",
+                        "https://user@example.org", "https://example.org?query"]:
+            with self.assertRaises(ValueError):
+                Settings(_env_file=None, client_url=invalid)
+
     def test_shared_network_login_limits(self):
         from unittest.mock import patch
         from app.config import get_settings
