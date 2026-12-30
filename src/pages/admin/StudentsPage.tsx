@@ -115,6 +115,7 @@ export function StudentsPage() {
               const examsTaken = s.stats?.examsTaken ?? 0;
               const avg = s.stats?.avgPercentage ?? 0;
               const integrity = s.stats?.integrityScore ?? 100;
+              const inactive = s.isActive === false;
               const flagged = (s.stats?.flagCount ?? 0) > 0;
               return (
                 <tr key={s.id} className="cursor-pointer" onClick={() => setSelected(s)}>
@@ -131,7 +132,11 @@ export function StudentsPage() {
                   <td data-label="Exams">{examsTaken}</td>
                   <td data-label="Avg Score"><span className={`font-semibold ${avg >= 80 ? 'text-green-600' : avg >= 60 ? 'text-amber-600' : 'text-gray-500'}`}>{examsTaken ? `${avg}%` : '—'}</span></td>
                   <td data-label="Integrity"><IntegrityBar value={integrity} /></td>
-                  <td data-label="Status"><Badge variant={flagged ? 'flag' : (s.isActive === false ? 'ended' : 'live')}>{flagged ? 'Flagged' : s.isActive === false ? 'Inactive' : 'Active'}</Badge></td>
+                  <td data-label="Status">
+                    <Badge variant={inactive ? 'ended' : flagged ? 'flag' : 'live'}>
+                      {inactive ? 'Inactive' : flagged ? 'Flagged' : 'Active'}
+                    </Badge>
+                  </td>
                   <td><Button variant="secondary" size="sm">View</Button></td>
                 </tr>
               );

@@ -1,3 +1,4 @@
+import { watchExamFocus } from '../utils/examFocus';
 import { useNavigate } from 'react-router-dom';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type { Exam, Answer, ProctorStatus, FlagType, FlagSeverity } from '../types';
@@ -290,7 +291,6 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
     if (!exam || isSubmitted) return;
     const policy = exam.proctorSettings;
     function handleSwitch(reason: string) {
-      if (!policy.tabSwitchDetection) return;
       const now = Date.now();
       if (now - lastBlurTime.current < 1000) return;
       lastBlurTime.current = now;
@@ -305,14 +305,6 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
       window.dispatchEvent(new CustomEvent('proctor:alert', {
         detail: `Tab/window switch detected (${tabSwitchCount.current}×). Please stay on the exam screen!`,
       }));
-    }
-
-    function onVisibilityChange() {
-      if (document.hidden) handleSwitch('Tab switch / backgrounded');
-    }
-
-    function onWindowBlur() {
-      handleSwitch('Window lost focus');
     }
 
     function onFullscreenChange() {
@@ -356,9 +348,8 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
       }
     }
 
-    document.addEventListener('visibilitychange', onVisibilityChange);
+    const stopWatchingFocus = policy.tabSwitchDetection ? watchExamFocus(handleSwitch) : undefined;
     document.addEventListener('fullscreenchange', onFullscreenChange);
-    window.addEventListener('blur',               onWindowBlur);
     if (policy.copyPasteBlocking) {
       document.addEventListener('contextmenu',      onContextMenu);
       document.addEventListener('copy',             onCopy);
@@ -370,9 +361,8 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
     }
 
     return () => {
-      document.removeEventListener('visibilitychange', onVisibilityChange);
+      stopWatchingFocus?.();
       document.removeEventListener('fullscreenchange', onFullscreenChange);
-      window.removeEventListener('blur',               onWindowBlur);
       document.removeEventListener('contextmenu',      onContextMenu);
       document.removeEventListener('copy',             onCopy);
       document.removeEventListener('cut',              onCut);
