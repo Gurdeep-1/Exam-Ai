@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from typing import Any, Dict, Optional
 
 import socketio  # type: ignore[import-untyped]
-from jose import JWTError, jwt
+import jwt
 
 from app.config import get_settings
 from app.notifications import enqueue
@@ -121,7 +121,7 @@ async def connect(sid: str, environ: dict, auth: Optional[dict] = None) -> bool:
         _watchers[sid] = asyncio.create_task(watch_session(sid, payload))
         logger.info("Socket connected", name=payload.get("name"), role=payload.get("role"), sid=sid)
         return True
-    except JWTError as exc:
+    except jwt.InvalidTokenError as exc:
         logger.warning("Socket.IO: invalid token", sid=sid, error=str(exc))
         return False
 

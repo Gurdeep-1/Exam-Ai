@@ -8,7 +8,7 @@ from asyncio import to_thread
 from datetime import UTC, datetime, timedelta, timezone
 
 from fastapi import HTTPException
-from jose import JWTError, jwt
+import jwt
 
 from app.config import get_settings
 from app.database import transactional
@@ -140,7 +140,7 @@ async def refresh_token(body: RefreshRequest) -> dict:
         payload = jwt.decode(
             body.refresh_token, settings.jwt_refresh_secret, algorithms=["HS256"]
         )
-    except JWTError:
+    except jwt.InvalidTokenError:
         raise HTTPException(
             status_code=401,
             detail="Invalid or expired refresh token",

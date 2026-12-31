@@ -8,7 +8,7 @@ from typing import Optional
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from jose import JWTError, jwt
+import jwt
 
 from app.config import get_settings
 
@@ -20,10 +20,9 @@ def _decode_token(token: str) -> dict:
     try:
         payload = jwt.decode(token, settings.jwt_secret, algorithms=["HS256"])
         return payload
-    except JWTError as exc:
-        msg = str(exc)
-        if "expired" in msg.lower():
-            raise HTTPException(status_code=401, detail="Token expired", headers={"X-Error-Code": "TOKEN_EXPIRED"})
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token expired", headers={"X-Error-Code": "TOKEN_EXPIRED"})
+    except jwt.InvalidTokenError:
         raise HTTPException(status_code=401, detail="Invalid token", headers={"X-Error-Code": "INVALID_TOKEN"})
 
 
