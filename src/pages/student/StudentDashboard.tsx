@@ -1,3 +1,4 @@
+import { StudyHelp, useStudyAI } from '../../components/shared/StudyHelp';
 import { DashboardBrand } from '../../components/shared/DashboardBrand';
 import { ThemeToggle } from '../../components/shared/ThemeToggle';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -106,6 +107,7 @@ function examIdOf(examId: MyAttempt['examId']): string {
 export function StudentDashboard({ studentName, onNavigate, onStartExam, onResumeExam }: StudentDashboardProps) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const studyAI = useStudyAI();
   const toast = useToast();
   const [profileOpen, setProfileOpen] = useState(false);
 
@@ -489,6 +491,11 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
                     </div>
                   </div>
                 ))}
+                {subjects.length > 1 && <p className="text-sm text-slate-600 dark:text-slate-300">Lowest subject average · <strong>{subjects[0].name} ({subjects[0].score}%)</strong></p>}
+                {studyAI && <div className="space-y-3">
+                  <StudyHelp path="report" label="AI performance report" />
+                  <Button size="sm" onClick={() => navigate('/student/smart')}>Smart practice</Button>
+                </div>}
               </> : <p className="py-6 text-center text-sm text-slate-500">{isLoading ? 'Loading scores…' : 'Complete your first exam to see your progress.'}</p>}
             </Card>
           </div>

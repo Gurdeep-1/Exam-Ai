@@ -1,3 +1,4 @@
+import { StudyHelp, useStudyAI } from '../../components/shared/StudyHelp';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../components/shared/Toast';
 import { settingsService } from '../../services/settingsService';
@@ -9,6 +10,7 @@ import { resultService, type StudentQuestionResult } from '../../services/result
 
 export function ResultPage() {
   const navigate = useNavigate();
+  const studyAI = useStudyAI();
   const { user } = useAuth();
   const toast = useToast();
   const [downloading, setDownloading] = useState(false);
@@ -293,6 +295,7 @@ export function ResultPage() {
                   </div>
                 )}
 
+                {studyAI && !qr.isCorrect && qr.correctOption && <StudyHelp path={`tutor/${attemptId}/${qr.question.id}`} label="Explain with AI tutor" />}
                 {qr.question.explanation && (
                   <div className="text-xs text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-surface-dark-3 p-3 rounded-xl border border-gray-100 dark:border-surface-dark-4">
                     <strong>Explanation:</strong> {qr.question.explanation}

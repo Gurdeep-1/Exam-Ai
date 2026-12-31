@@ -13,8 +13,8 @@ import type { ExamSummary, ProctorStatus } from '../../types';
 
 type StudentStatus = 'ok' | 'warn' | 'flag';
 
-function overallStatus(s: ProctorStatus): StudentStatus {
-  if (s.faceDetected === 'flag' || s.tabFocus === 'flag' || s.flagCount >= 3) return 'flag';
+function overallStatus(s: ProctorStatus, threshold: number): StudentStatus {
+  if (s.faceDetected === 'flag' || s.tabFocus === 'flag' || s.flagCount >= threshold) return 'flag';
   if ([s.faceDetected, s.eyeContact, s.audioNormal].includes('unavailable')) return 'warn';
   if (s.faceDetected === 'warn' || ['warn', 'flag'].includes(s.eyeContact) || ['warn', 'flag'].includes(s.audioNormal) || s.tabFocus === 'warn' || s.flagCount > 0) return 'warn';
   return 'ok';
@@ -31,6 +31,9 @@ export function ProctorPage() {
   const [persistedFlags, setPersistedFlags] = useState<ProctorFlagItem[]>([]);
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'flagged'>('all');
+  const [confirming, setConfirming] = useState(false);
+  const [reason, setReason] = useState('');
+  const [terminating, setTerminating] = useState(false);
   const [warnMessage, setWarnMessage] = useState('Please keep your face centered and remain on the exam tab.');
 
   useEffect(() => {
@@ -63,6 +66,7 @@ export function ProctorPage() {
     ? sessionList.filter(s => s.status.flagCount > 0 || s.flags.length > 0)
     : sessionList;
 
+  const threshold = exams.find(e => e.id === selectedExamId)?.proctorSettings?.reviewAfterFlags ?? 3;
   const selectedSession = sessionList.find(s => s.studentId === selectedStudentId);
 
   const preview = useCameraPreview(selectedExamId, selectedSession?.studentId);
@@ -80,14 +84,15 @@ export function ProctorPage() {
 
   const handleTerminate = async (studentId: string) => {
     if (!selectedExamId) return;
-    const reason = 'Exam terminated by proctor due to integrity violations.';
+    if (!reason.trim() || !confirming || terminating) return;
+    setTerminating(true);
     try {
       await proctorService.terminateStudent(studentId, selectedExamId, reason);
       success('Student exam terminated');
       setSelectedStudentId(null);
     } catch (err) {
       error((err as { message?: string } | null)?.message || 'Failed to terminate exam');
-    }
+    } finally { setTerminating(false); }
   };
 
   const handleResolveFlag = async (flagId: string) => {
@@ -132,12 +137,12 @@ export function ProctorPage() {
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {visible.map(s => {
-                const st = overallStatus(s.status);
+                const st = overallStatus(s.status, threshold);
                 const checks = [s.status.faceDetected, s.status.eyeContact, s.status.audioNormal];
                 const pending = st === 'ok' && checks.includes('pending');
                 const initials = s.name.split(' ').map(p => p[0]).join('').slice(0, 2).toUpperCase();
                 return (
-                  <div key={s.studentId} onClick={() => setSelectedStudentId(s.studentId)}
+                  <div key={s.studentId} onClick={() => { setConfirming(false); setReason(''); setSelectedStudentId(s.studentId); }}
                     className={`card cursor-pointer overflow-hidden border-2 transition-all hover:shadow-panel ${statusBorder[st]}`}>
                     <div className="aspect-video bg-gradient-to-br from-gray-900 to-gray-800 flex items-center justify-center relative">
                       <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-brand-500 to-indigo-500 text-white font-bold text-lg flex items-center justify-center">
@@ -186,7 +191,7 @@ export function ProctorPage() {
                     </p>
                     <div className="flex items-center justify-between mt-1">
                       <span className="text-[10px] text-gray-400 font-mono">
-                        {l.timestamp ? new Date(l.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                        {l.timestamp ? new Date(l.timestamp).toLocaleString() : ''}
                       </span>
                       {!l.resolved && l.id && (
                         <button onClick={() => handleResolveFlag(l.id)} className="text-[10px] font-semibold text-brand-600 hover:underline">
@@ -220,8 +225,12 @@ export function ProctorPage() {
         title={selectedSession?.name}
         footer={selectedSession && <>
           <Button variant="secondary" onClick={() => setSelectedStudentId(null)}>Close</Button>
-          <Button variant="secondary" icon={<Send size={13} />} onClick={() => handleWarn(selectedSession.studentId)}>Send Warning</Button>
-          <Button variant="danger" icon={<Ban size={13} />} onClick={() => handleTerminate(selectedSession.studentId)}>Terminate</Button>
+          {confirming ?
+            <Button variant="danger" loading={terminating} disabled={!reason.trim()} onClick={() => handleTerminate(selectedSession.studentId)}>Confirm disqualification</Button>
+            : <>
+              <Button variant="secondary" icon={<Send size={13} />} onClick={() => handleWarn(selectedSession.studentId)}>Send Warning</Button>
+              <Button variant="danger" icon={<Ban size={13} />} onClick={() => setConfirming(true)}>Terminate</Button>
+            </>}
         </>}
       >
         {selectedSession && (
@@ -248,10 +257,24 @@ export function ProctorPage() {
                 ))}
               </div>
             </div>
-            <div>
+            <section className="space-y-2 text-sm">
+              <h3>Violation history · review threshold {threshold}</h3>
+              {selectedSession.status.flagCount >= threshold && <Badge variant="flag">Review required</Badge>}
+              <ul className="max-h-36 space-y-2 overflow-auto">
+                {combinedLog.filter(f => f.studentId === selectedSession.studentId).map(f =>
+                  <li className="break-words" key={f.id}>
+                    <span className="text-xs text-slate-500 dark:text-slate-400">{new Date(f.timestamp).toLocaleString()} · {f.resolved ? 'Resolved' : 'Open'}</span>
+                    <p>{f.description || f.type}</p>
+                  </li>)}
+              </ul>
+            </section>
+            {confirming ? <label className="block space-y-2 text-sm">
+              <span>This ends the attempt without a grade. Review the history and enter the reason the student will receive.</span>
+              <textarea aria-label="Disqualification reason" className="input" maxLength={500} value={reason} onChange={e => setReason(e.target.value)} />
+            </label> : <div>
               <label className="label">Warning Message</label>
               <input className="input text-sm" value={warnMessage} onChange={e => setWarnMessage(e.target.value)} />
-            </div>
+            </div>}
           </div>
         )}
       </Modal>

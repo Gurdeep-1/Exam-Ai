@@ -35,8 +35,8 @@ async def get_users(
         conditions.append("role = %s")
         params.append(role)
     if search:
-        conditions.append("(name ILIKE %s OR email ILIKE %s OR roll_number ILIKE %s OR phone ILIKE %s)")
-        params.extend([f"%{search}%"] * 4)
+        conditions.append("(name ILIKE %s OR email ILIKE %s OR roll_number ILIKE %s OR phone ILIKE %s OR department ILIKE %s OR semester ILIKE %s OR class_name ILIKE %s)")
+        params.extend([f"%{search}%"] * 7)
     where = " AND ".join(conditions) or "TRUE"
     total = await User.count(where, params)
     users_db = await User.rows(
@@ -98,6 +98,9 @@ async def update_user(user_id: str, body: dict, current_user: dict) -> dict:
     allowed_map = {
         "name": "name",
         "institution": "institution",
+        "department": "department",
+        "semester": "semester",
+        "className": "class_name",
         "isActive": "is_active",
         "is_active": "is_active",
     }

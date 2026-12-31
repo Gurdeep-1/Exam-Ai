@@ -10,6 +10,7 @@ from typing import List
 from fastapi import HTTPException
 
 from app.models.attempt import Attempt
+from app.controllers.exams import order_for_student
 from app.models.exam import Exam
 from app.models.user import User
 
@@ -138,10 +139,14 @@ async def get_student_result(attempt_id: str, current_user: dict) -> dict:
     exam_db = await Exam.get(str(attempt_db.exam_id))
 
     exam_dict = exam_db.to_dict() if exam_db else None
+    if exam_dict:
+        order_for_student(exam_dict, str(attempt_db.student_id))
     question_results = (
         _build_question_results(attempt_dict, exam_dict) if exam_dict and attempt_dict["status"] != "disqualified" else []
     )
     exam_meta = exam_db.to_student_view() if exam_db else None
+    if exam_meta:
+        order_for_student(exam_meta, str(attempt_db.student_id))
 
     return {
         "success": True,

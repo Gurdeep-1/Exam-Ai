@@ -69,6 +69,9 @@ class Settings(BaseSettings):
     rate_limit_student_ip_max: PositiveInt = 1500
     rate_limit_student_failures_per_minute: PositiveInt = 60
 
+    ollama_model: str = ""
+    ollama_port: PositiveInt = 11434
+
     brevo_api_key: str = ""
     smtp_host: str = ""
     smtp_port: int = 587

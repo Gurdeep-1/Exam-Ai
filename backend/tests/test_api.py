@@ -45,6 +45,7 @@ class TestExamAIFastAPI(unittest.TestCase):
                 "RATE_LIMIT_AUTH_MAX": "100",
                 "BREVO_API_KEY": "", "SMTP_HOST": "",
                 "SMS_WEBHOOK_URL": "",
+                "OLLAMA_MODEL": "",
                 "DATABASE_URL": make_conninfo(dsn, options=f"-c search_path={schema}"),
                 "JWT_SECRET": uuid4().hex,
                 "JWT_REFRESH_SECRET": uuid4().hex,
@@ -84,6 +85,76 @@ class TestExamAIFastAPI(unittest.TestCase):
         body = resp.json()
         self.assertTrue(body["success"])
         return body["data"]
+
+    def test_academic_tools(self):
+        from io import BytesIO
+        from openpyxl import Workbook
+        admin = self.staff_headers
+        student = self._login("gurdeep@examai.in", "Student@123", "student")
+        headers = {"Authorization": "Bearer " + student["token"]}
+        root = "/api/academics"
+        book = Workbook()
+        book.active.append(["name", "email", "password", "department", "semester", "className", "rollNumber"])
+        book.active.append(["Import Test", "import@example.org", "TestPass123", "Science", 2, "A", "001"])
+        file = BytesIO()
+        book.save(file)
+        files = {"file": ("students.xlsx", file.getvalue())}
+        preview = self.client.post(root + "/students", headers=admin, files=files).raise_for_status().json()["data"]
+        self.assertEqual(preview[0]["className"], "A")
+        self.assertNotIn("password", preview[0])
+        commit = root + "/students?preview=false"
+        self.assertEqual(self.client.post(commit, headers=admin, files=files).status_code, 200)
+        self.assertEqual(self.client.post(commit, headers=admin, files=files).status_code, 409)
+        bad = b"name,email,password\nValid User,valid@example.org,Pass12345\nBad User,broken,x"
+        self.assertEqual(self.client.post(commit, headers=admin, files={"file": ("bad.csv", bad)}).status_code, 422)
+        spaced = b"name,email,password\nValid User,valid@example.org, Pass12345"
+        self.assertEqual(self.client.post(commit, headers=admin, files={"file": ("bad.csv", spaced)}).status_code, 422)
+        roster = self.client.get("/api/users/roster", headers=admin).json()["data"]
+        self.assertFalse(any(row["contact"] == "valid@example.org" for row in roster))
+        imported = next(row for row in roster if row["contact"] == "import@example.org")
+        self.assertEqual(imported["rollNumber"], "001")
+        self.assertEqual(imported["semester"], "2")
+        question = {"text": "Which is largest?", "difficulty": "hard", "explanation": "Four is largest.",
+                    "options": [{"text": str(i), "isCorrect": i == 4} for i in range(1, 5)]}
+        self.client.post(root + "/questions", headers=admin, json={**question, "subject": "Arithmetic"}).raise_for_status()
+        bank = self.client.get(root + "/questions?difficulty=hard&search=Arithmetic", headers=admin).json()["data"]
+        self.assertEqual(bank[0]["question"]["text"], question["text"])
+        self.assertEqual(self.client.get(root + "/questions", headers=headers).status_code, 403)
+        exam = self.client.post("/api/exams", headers=admin, json={
+            "title": "Shuffle test", "subject": "Math", "grade": "7", "duration": 10, "passingMarks": 50,
+            "scheduledAt": "2020-01-01T00:00:00Z", "shuffleQuestions": True, "shuffleOptions": True,
+            "allowedStudents": [student["user"]["id"], imported["id"]], "questions": [question] * 5,
+        }).raise_for_status().json()["data"]
+        eid = exam["id"]
+        self.client.patch(f"/api/exams/{eid}/publish", headers=admin).raise_for_status()
+        def view():
+            return self.client.get(f"/api/exams/{eid}/student", headers=headers).json()["data"]["questions"]
+        questions = view()
+        self.assertEqual(questions, view())
+        self.assertNotIn("isCorrect", str(questions))
+        self.assertNotIn("explanation", str(questions))
+        start = self.client.post("/api/attempts", headers=headers, json={"examId": eid}).json()["data"]
+        path = "/api/attempts/" + start["id"]
+        for q in questions:
+            choice = next(o for o in q["options"] if o["text"] == "4")
+            self.client.patch(path + "/answer", headers=headers,
+                              json={"questionId": q["id"], "selectedOptionId": choice["id"]}).raise_for_status()
+        result = self.client.post(path + "/submit", headers=headers).json()["data"]
+        self.assertEqual(result["percentage"], 100)
+        attendance = self.client.get(root + "/attendance/" + eid, headers=admin).json()["data"]
+        self.assertCountEqual([a["status"] for a in attendance], ["not_started", "submitted"])
+
+    def test_study_without_a_model(self):
+        from pydantic import ValidationError
+        from app.routers.study import QuizItem
+
+        admin = self.staff_headers
+        status = self.client.get("/api/study/status", headers=admin).raise_for_status().json()
+        self.assertFalse(status["data"]["configured"])
+        upload = {"file": ("notes.pdf", b"Invalid PDF")}
+        self.assertEqual(self.client.post("/api/study/questions", headers=admin, files=upload).status_code, 422)
+        with self.assertRaises(ValidationError):
+            QuizItem(prompt="Choose one", choices=["A", "a ", "B", "C"], correct=0, explanation="Answer A")
 
     def test_client_url_matches_browser_origin(self):
         from app.config import Settings

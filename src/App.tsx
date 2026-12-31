@@ -69,6 +69,7 @@ function AppRoutes() {
         <ProtectedRoute roles={['student']}><StudentDashboard /></ProtectedRoute>
       }/>
       <Route path="/student/practice" element={<ProtectedRoute roles={['student']}><PracticePage /></ProtectedRoute>} />
+      <Route path="/student/smart" element={<ProtectedRoute roles={['student']}><PracticePage smart /></ProtectedRoute>} />
       <Route path="/student/daily" element={<ProtectedRoute roles={['student']}><PracticePage daily /></ProtectedRoute>} />
       <Route path="/instructions" element={
         <ProtectedRoute roles={['student']}><InstructionsPage /></ProtectedRoute>

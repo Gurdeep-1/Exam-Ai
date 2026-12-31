@@ -8,18 +8,18 @@ interface Session {
   id: string;
   date: string | null;
   streak: number;
-  questions: Array<{ prompt: string; choices: number[]; correct?: number; explanation?: string }>;
+  questions: Array<{ prompt: string; choices: (number | string)[]; correct?: number; explanation?: string }>;
   answers: number[] | null;
   score: number | null;
 }
 
-export function PracticePage({ daily = false }: { daily?: boolean }) {
+export function PracticePage({ daily = false, smart = false }: { daily?: boolean; smart?: boolean }) {
   const [session, setSession] = useState<Session | null>(null);
   const [choices, setChoices] = useState<Record<number, number>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [round, setRound] = useState(0);
-  const mode = daily ? 'daily' : 'practice';
+  const mode = smart ? 'smart' : daily ? 'daily' : 'practice';
   const Icon = daily ? Flame : BookOpen;
 
   useEffect(() => {
@@ -27,16 +27,18 @@ export function PracticePage({ daily = false }: { daily?: boolean }) {
     setSession(null);
     setError('');
     setChoices({});
-    api
-      .post<{ data: Session }>(`/practice/start/${mode}`, {}, { signal: controller.signal })
+    const timer = window.setTimeout(() => {
+      api.post<{ data: Session }>(smart ? '/study/practice' : `/practice/start/${mode}`, {},
+        { signal: controller.signal, timeout: smart ? 165000 : 15000 })
       .then(({ data }) => {
         if (!controller.signal.aborted) setSession(data.data);
       })
       .catch((err) => {
         if (!controller.signal.aborted) setError(err.message || 'Could not load questions.');
       });
-    return () => controller.abort();
-  }, [mode, round]);
+    }, 0);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [mode, round, smart]);
 
   async function submit() {
     if (!session || busy) return;
@@ -65,10 +67,10 @@ export function PracticePage({ daily = false }: { daily?: boolean }) {
         <header className="rounded-2xl bg-gradient-to-br from-indigo-700 to-violet-600 p-6 text-white">
           <div className="flex items-center gap-3">
             <Icon size={24} />
-            <h1 className="text-2xl font-bold">{daily ? 'Daily challenge' : 'Practice test'}</h1>
+            <h1 className="text-2xl font-bold">{smart ? 'Smart practice' : daily ? 'Daily challenge' : 'Practice test'}</h1>
           </div>
           <p className="mt-2 text-sm text-indigo-100">
-            Math and reasoning · Untimed · Separate from exam grades
+            {smart ? 'AI questions based on your lowest recent subject average' : 'Math and reasoning'} · Untimed · Separate from exam grades
           </p>
           {daily && session && (
             <p className="mt-3 text-sm">
@@ -94,7 +96,7 @@ export function PracticePage({ daily = false }: { daily?: boolean }) {
             <p className="mb-4 font-semibold">
               {i + 1}. {q.prompt}
             </p>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-3 sm:grid-cols-2 [overflow-wrap:anywhere]">
               {q.choices.map((value, j) => {
                 const selected = (session.answers?.[i] ?? choices[i]) === j;
                 const tone =

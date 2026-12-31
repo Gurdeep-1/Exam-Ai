@@ -14,6 +14,24 @@ Exam-Ai runs a React examination interface, a FastAPI API, an authenticated Sock
 - **Download certificate (PDF)** generates an unsigned student copy for graded attempts. Use the stored result and attempt ID for verification. Disqualified attempts have no certificate.
 - Light and dark mode preferences are saved locally in the browser.
 
+### Rosters, exam preparation and reports
+
+Install the updated backend requirements before restarting the API. Migration 006 adds student grouping fields, the question bank and exam shuffling preferences. Existing exams retain their original order.
+
+1. In **Students → Import students**, download the template. Use UTF-8 CSV or the first sheet of an XLSX file, up to 100 students and 1 MB per upload. The required headers are `name,email,password`. Optional headers are `rollNumber,institution,department,semester,className`. Format roll numbers and passwords as text. Assign each student a unique password of at least eight characters and at most 72 UTF-8 bytes, without surrounding spaces. Keep this file private. Importing does not send invitations.
+2. Preview the list and confirm the import. A duplicate email or roll number blocks the whole batch. You can edit a student's department, semester and class later. In the exam editor, search **Selected students** and review all matches before selecting them. This saves individual students, so later group changes do not update existing exam rosters.
+3. Save questions to the shared staff question bank and filter by subject, text or difficulty. **Duplicate** copies the questions, roster and settings into an editor with a blank schedule. Set a new date before saving. Shuffling keeps the same order for each student across reloads and result review.
+4. Set the review threshold under **Integrity review**. With **Require manual review** enabled, reaching the threshold marks the session for a proctor. Review the timestamped events and enter a reason to confirm disqualification. If you enable automatic disqualification, check its separate threshold before publishing.
+5. Download attendance and performance CSV files from **Results**. Attendance includes the selected roster, or the currently active students for an open exam, plus anyone who started an attempt. An open exam's list can change as accounts are added or deactivated.
+
+### Optional AI study tools
+
+Leave `OLLAMA_MODEL` blank to keep AI disabled. To enable it, run Ollama with an installed local model on the API host. Set `OLLAMA_MODEL` to its exact name and `OLLAMA_PORT` to its loopback port (default 11434), then restart the API. The model must be reachable from the API process at `127.0.0.1`. A model running on a student's laptop is unavailable to a hosted API. For local-only inference use a downloaded model and start Ollama with `OLLAMA_NO_CLOUD=1`.
+
+- Staff can upload an unlocked text PDF of up to 3 MB, 20 pages and 12,000 extracted characters. Scans need OCR first. The server sends the extracted text to the model. Review all three draft questions, explanations and answer keys before publication.
+- The tutor uses the question, selected answer, key and explanation from a graded mistake. Reports and smart practice use subjects and percentages from up to 20 recent graded exams. Practice targets the lowest average and stays separate from official grades. Generated feedback can be inaccurate.
+- Each API worker accepts one generation at a time. To exercise all four features with a local model and synthetic accounts, export the model settings in your shell and run `npm run test:study` with Chrome and the dedicated test database configured. The local test used `qwen3.5:4b`.
+
 ## Local development
 
 Use Node.js 22, Python 3.12 or later, and PostgreSQL 17. Run the commands from the directory containing `package.json`. On macOS and Linux the npm server scripts use `backend/venv/bin/python`. Windows users can use WSL or use the Docker setup below.
@@ -156,7 +174,7 @@ npm run test:load -- --students 1000 --questions 10 --cold
 
 The runner creates a temporary schema and a single local server, seeds synthetic accounts, disables outgoing email and SMS, and removes the schema on exit. It accepts 1–1,000 students and 1–100 questions. Allow at least two open connections per student in both the server and the load generator. The largest tests can keep the CPU busy for several minutes.
 
-Students log in eight at a time by default. Use `--login-batch 100` for groups of up to 100 simultaneous sign-ins. The default mode spreads out initial exam views and socket connections. The `--cold` option opens those connections in simultaneous bursts. Both modes synchronize starts, each answer, resume, submission and result retrieval. The test verifies saved choices, individual scores, rankings, per-question statistics and proctor events. It reports request latency in milliseconds and counts retries. The 95th percentile includes retry delays. The small CI run uses 25 students and five questions.
+Students log in eight at a time by default. Use `--login-batch 100` for groups of up to 100 simultaneous sign-ins. The default mode spreads out initial exam views and socket connections. The `--cold` option opens those connections in simultaneous bursts. Both modes synchronize starts, each answer, resume, submission and result retrieval. The test verifies shuffled order, saved choices, bookmarks, attendance, individual scores, rankings, per-question statistics and proctor events. It reports request latency in milliseconds and counts retries. The 95th percentile includes retry delays. The small CI run uses 25 students and five questions.
 
 The temporary server inherits the same login limits as the application. All simulated students share a single loopback IP. These local tests simulate API and Socket.IO traffic with one proctor. They exclude real network conditions, browser rendering and video traffic. Verify capacity separately on representative staging infrastructure before sizing a deployment.
 

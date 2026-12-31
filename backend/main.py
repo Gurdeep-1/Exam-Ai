@@ -30,11 +30,13 @@ from app.notifications import monitor_notifications
 from app.logger import logger
 from app.routers.attempts import router as attempts_router
 from app.routers.auth import router as auth_router
+from app.routers.academics import router as academics_router
 from app.routers.identity import router as identity_router
 from app.routers.exams import router as exams_router
 from app.routers.practice import router as practice_router
 from app.routers.proctor import router as proctor_router
 from app.routers.results import router as results_router
+from app.routers.study import router as study_router
 from app.routers.settings import router as settings_router
 from app.routers.users import router as users_router
 from app.socket_manager import sio
@@ -248,6 +250,7 @@ async def generic_exception_handler(request: Request, exc: Exception):
 
 
 app.include_router(auth_router, prefix="/api")
+app.include_router(academics_router, prefix="/api")
 app.include_router(identity_router, prefix="/api")
 app.include_router(exams_router, prefix="/api")
 app.include_router(attempts_router, prefix="/api")
@@ -256,6 +259,7 @@ app.include_router(results_router, prefix="/api")
 app.include_router(practice_router, prefix="/api")
 app.include_router(proctor_router, prefix="/api")
 app.include_router(settings_router, prefix="/api")
+app.include_router(study_router, prefix="/api")
 
 
 @app.get("/api/health", tags=["system"])

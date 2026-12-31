@@ -31,11 +31,14 @@ class ProctorSettingsIn(CamelModel):
     audio_monitoring: bool = True
     copy_paste_blocking: bool = True
     screenshot_block: bool = False
+    review_after_flags: int = Field(3, ge=1, le=100)
     auto_disqualify_on_flags: int = Field(0, ge=0)
     allowed_faces: int = Field(1, ge=1)
 
 
 class CreateExamRequest(CamelModel):
+    shuffle_questions: bool = False
+    shuffle_options: bool = False
     title: str = Field(..., min_length=3, max_length=200)
     subject: str = Field(..., min_length=1)
     grade: str = Field(..., min_length=1)
@@ -50,6 +53,8 @@ class CreateExamRequest(CamelModel):
 
 
 class UpdateExamRequest(CamelModel):
+    shuffle_questions: Optional[bool] = None
+    shuffle_options: Optional[bool] = None
     title: Optional[str] = Field(None, min_length=3, max_length=200)
     subject: Optional[str] = None
     grade: Optional[str] = None

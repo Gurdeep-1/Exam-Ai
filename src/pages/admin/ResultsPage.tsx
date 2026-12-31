@@ -1,3 +1,4 @@
+import api from '../../services/api';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Download, Printer, Trophy, Loader2 } from 'lucide-react';
@@ -74,6 +75,18 @@ export function ResultsPage() {
         r.status,
       ]),
     ];
+    download(rows, 'Results');
+  }
+
+  async function exportAttendance() {
+    try {
+      const { data } = await api.get<{ data: Record<string,string | boolean>[] }>(`/academics/attendance/${selectedExamId}`);
+      const fields = ['name','rollNumber','department','semester','className','active','status','startedAt','submittedAt'];
+      download([fields, ...data.data.map(row => fields.map(field => row[field]))], 'Attendance');
+    } catch (err) { error((err as Error).message); }
+  }
+
+  function download(rows: unknown[][], label: string) {
     const csv  = rows.map(row => row.map(value => {
       const text = String(value ?? '');
       const escaped = /^[=+@-]/.test(text.trimStart()) ? "'" + text : text;
@@ -83,7 +96,7 @@ export function ResultsPage() {
     const url  = URL.createObjectURL(blob);
     const a    = document.createElement('a');
     a.href = url;
-    a.download = `${selectedExam?.title || 'Exam'}_Results.csv`;
+    a.download = `${selectedExam?.title || 'Exam'}_${label}.csv`;
     a.click();
     URL.revokeObjectURL(url);
     success('CSV exported successfully');
@@ -121,6 +134,7 @@ export function ResultsPage() {
             {exams.map(e => <option key={e.id} value={e.id}>{e.title}</option>)}
           </select>
           <Button variant="secondary" size="sm" icon={<Download size={13} />} onClick={exportCSV} disabled={loading || results.length === 0}>Export CSV</Button>
+          <Button variant="secondary" size="sm" icon={<Download size={13} />} disabled={!selectedExamId || loading} onClick={exportAttendance}>Attendance CSV</Button>
           <Button variant="secondary" size="sm" icon={<Printer size={13} />} onClick={() => window.print()}>Print</Button>
         </div>
       </div>

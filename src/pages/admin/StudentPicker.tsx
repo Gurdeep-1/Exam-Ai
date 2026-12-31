@@ -30,7 +30,7 @@ export function StudentPicker({ value, onChange, disabled }: Props) {
   const available = new Set(students?.map(s => s.id));
   const missing = students && value?.filter(id => !available.has(id));
   const matches = students?.filter(s => (!onlySelected || selected.has(s.id)) &&
-    [s.name, s.rollNumber, s.contact, s.institution].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+    [s.name, s.rollNumber, s.contact, s.institution, s.department, s.semester, s.className].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
   return (
     <fieldset className="mt-4 space-y-2 text-sm min-w-0" disabled={disabled}>
       <legend className="label">Who can take this exam?</legend>
@@ -53,8 +53,10 @@ export function StudentPicker({ value, onChange, disabled }: Props) {
             !matches ? <p role="status">Loading students…</p> : <>
               {!!missing?.length && <p role="alert">{missing.length} unavailable. <button type="button" className="underline"
                 onClick={() => onChange(value.filter(id => available.has(id)))}>Remove unavailable students</button></p>}
-              <input className="input" aria-label="Search students" placeholder="Search by name, roll number, institution or contact"
+              <input className="input" aria-label="Search students" placeholder="Search names, groups or contacts"
                 value={query} onChange={e => { setQuery(e.target.value); setLimit(40); }}/>
+              {matches.length > 0 && <button className="text-sm text-blue-600 dark:text-blue-400" type="button"
+                onClick={() => onChange([...new Set([...value, ...matches.map(s => s.id)])])}>Select all {matches.length} matches</button>}
               <div className="max-h-44 overflow-y-auto divide-y">
                 {!matches.length && <p className="py-2 text-gray-500">No matching students</p>}
                 {matches.slice(0, limit).map(s => (
@@ -62,7 +64,7 @@ export function StudentPicker({ value, onChange, disabled }: Props) {
                     <input className="accent-brand-600" type="checkbox" checked={selected.has(s.id)}
                       onChange={e => onChange(e.target.checked ? [...value, s.id] : value.filter(id => id !== s.id))}/>
                     <span className="min-w-0 [overflow-wrap:anywhere]">{s.name}
-                      <span className="block text-xs text-gray-500">{[s.rollNumber, s.institution, s.contact].filter(Boolean).join(' · ')}</span>
+                      <span className="block text-xs text-gray-500">{[s.rollNumber, s.institution, s.department, s.semester, s.className, s.contact].filter(Boolean).join(' · ')}</span>
                     </span>
                   </label>
                 ))}

@@ -30,6 +30,9 @@ class User(Record):
     role: UserRole = UserRole.student
     roll_number: Optional[str] = None
     institution: Optional[str] = None
+    department: str = ""
+    semester: str = ""
+    class_name: str = ""
     avatar: Optional[str] = None
     session_version: int = 0
     is_active: bool = True
@@ -64,6 +67,9 @@ class User(Record):
             "role": self.role.value if isinstance(self.role, Enum) else self.role,
             "rollNumber": self.roll_number,
             "institution": self.institution,
+            "department": self.department,
+            "semester": self.semester,
+            "className": self.class_name,
             "avatar": self.avatar,
             "isActive": self.is_active,
             "lastLogin": self.last_login.isoformat() if self.last_login else None,

@@ -18,7 +18,7 @@ export interface UserStatsSummary {
   activeInExam: number;
 }
 
-export type RosterStudent = Pick<User, 'id' | 'name' | 'rollNumber' | 'institution'> & { contact: string };
+export type RosterStudent = Pick<User, 'id' | 'name' | 'rollNumber' | 'institution' | 'department' | 'semester' | 'className'> & { contact: string };
 
 export const userService = {
   async roster() {
@@ -36,7 +36,7 @@ export const userService = {
     return data.data;
   },
 
-  async updateUser(id: string, payload: { name?: string; institution?: string; isActive?: boolean }) {
+  async updateUser(id: string, payload: Pick<User, 'institution' | 'department' | 'semester' | 'className'> & { name?: string; isActive?: boolean }) {
     const { data } = await api.put<{ data: UserWithStats }>(`/users/${id}`, payload);
     return data.data;
   },

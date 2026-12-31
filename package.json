@@ -22,6 +22,7 @@
     "check:delivery": "cd backend && venv/bin/python -m app.notifications",
     "test:load": "backend/venv/bin/python backend/tests/exam_load.py",
     "test:hosting": "backend/venv/bin/python backend/tests/hosting_flow.py",
+    "test:study": "VITE_BACKEND_URL= npm run client:build && backend/venv/bin/python backend/tests/study_flow.py",
     "test:accounts": "VITE_BACKEND_URL= npm run client:build && backend/venv/bin/python backend/tests/identity_flow.py",
     "demo:accounts": "VITE_BACKEND_URL= npm run client:build && backend/venv/bin/python backend/tests/identity_flow.py --demo",
     "test:browser": "VITE_BACKEND_URL= npm run client:build && backend/venv/bin/python backend/tests/browser_flow.py",

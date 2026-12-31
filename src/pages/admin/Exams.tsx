@@ -1,3 +1,4 @@
+import { StudyMaterial } from './StudyMaterial';
 import { useEffect, useState } from 'react';
 import { Plus, Trash2, FileText, Loader2, Send, Play, Square } from 'lucide-react';
 import { Button } from '../../components/shared/Button';
@@ -7,9 +8,9 @@ import { useToast } from '../../components/shared/Toast';
 import { StudentPicker } from './StudentPicker';
 import { examService } from '../../services/examService';
 import { settingsService } from '../../services/settingsService';
-import type { ExamStatus, ExamSummary } from '../../types';
-
-interface QuestionDraft { id: string; text: string; options: string[]; correct: number; marks: number; }
+import api from '../../services/api';
+import { QuestionBank, draftQuestion, questionPayload, type QuestionDraft } from './QuestionBank';
+import type { ExamStatus, ExamSummary, ProctorSettings } from '../../types';
 
 interface ExamDraft {
   title: string;
@@ -19,6 +20,10 @@ interface ExamDraft {
   scheduledAt: string;
   passingMarks: number;
   totalMarks: number;
+  shuffleQuestions: boolean;
+  shuffleOptions: boolean;
+  description?: string;
+  proctorSettings?: Partial<ProctorSettings>;
 }
 
 const emptyDraft: ExamDraft = {
@@ -28,7 +33,7 @@ const emptyDraft: ExamDraft = {
   duration: 60,
   scheduledAt: '',
   passingMarks: 40,
-  totalMarks: 0,
+  totalMarks: 0, shuffleQuestions: false, shuffleOptions: false,
 };
 
 const starterQuestions: QuestionDraft[] = [];
@@ -41,11 +46,25 @@ function toLocalDatetimeInput(val?: Date | string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function QuestionBuilder({ questions, setQuestions }: {
+function QuestionBuilder({ questions, setQuestions, subject }: {
+  subject: string;
   questions: QuestionDraft[];
   setQuestions: (qs: QuestionDraft[]) => void;
 }) {
-  const add = () => setQuestions([...questions, { id: crypto.randomUUID(), text: '', options: ['', '', '', ''], correct: 0, marks: 4 }]);
+  const { success, error } = useToast();
+  const [revision, setRevision] = useState(0);
+  const [savingBank, setSavingBank] = useState(false);
+  async function saveToBank(q: QuestionDraft) {
+    if (!subject.trim()) return error('Enter a subject before saving to the bank');
+    setSavingBank(true);
+    try {
+      await api.post('/academics/questions', { subject, ...questionPayload(q) });
+      setRevision(n => n + 1);
+      success('Question saved to bank');
+    } catch (err) { error((err as Error).message); }
+    finally { setSavingBank(false); }
+  }
+  const add = () => setQuestions([...questions, { id: crypto.randomUUID(), text: '', options: ['', '', '', ''], correct: 0, marks: 4, difficulty: 'medium' }]);
   const remove = (id: string) => setQuestions(questions.filter(q => q.id !== id));
   const update = (id: string, field: keyof QuestionDraft, value: unknown) =>
     setQuestions(questions.map(q => q.id === id ? { ...q, [field]: value } : q));
@@ -58,6 +77,8 @@ function QuestionBuilder({ questions, setQuestions }: {
         <p className="text-sm font-semibold text-gray-700 dark:text-gray-300">Questions & Answer Key</p>
         <span className="text-xs text-gray-400">{questions.length} question{questions.length !== 1 ? 's' : ''}</span>
       </div>
+      <StudyMaterial add={items => setQuestions([...questions, ...items])} />
+      <QuestionBank revision={revision} add={q => { setQuestions([...questions, q]); success('Question added'); }} />
       {questions.map((q, qi) => (
         <div key={q.id} className="bg-gray-50 dark:bg-surface-dark-3 rounded-xl p-4 border border-gray-200 dark:border-surface-dark-4">
           <div className="flex flex-wrap sm:flex-nowrap items-start gap-2 mb-3">
@@ -100,6 +121,13 @@ function QuestionBuilder({ questions, setQuestions }: {
               </label>
             ))}
           </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <select className="input w-auto" aria-label={`Difficulty for question ${qi + 1}`} value={q.difficulty} onChange={e => update(q.id, 'difficulty', e.target.value)}>
+              <option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option>
+            </select>
+            <Button variant="secondary" size="sm" disabled={savingBank} onClick={() => saveToBank(q)}>Save to bank</Button>
+          </div>
+          <textarea className="input mt-2" placeholder="Answer explanation (optional)" value={q.explanation || ''} onChange={e => update(q.id, 'explanation', e.target.value)} />
         </div>
       ))}
       <button onClick={add}
@@ -147,11 +175,13 @@ export function ExamsPage() {
     }
   };
 
+  const [defaultAuto, setDefaultAuto] = useState(false);
   const [defaultPassing, setDefaultPassing] = useState(40);
 
   useEffect(() => {
     loadExams();
     settingsService.getSettings().then(s => {
+      setDefaultAuto(s.proctor.autoDisqualify);
       if (typeof s.defaultPassingMarks === 'number') setDefaultPassing(s.defaultPassingMarks);
     }).catch(() => {});
   }, []);
@@ -163,53 +193,46 @@ export function ExamsPage() {
     setQuestions(starterQuestions);
   };
 
-  const openEdit = async (examId: string) => {
+  const openEdit = async (examId: string, duplicate = false) => {
     try {
       const full = await examService.getExam(examId);
-      setEditingId(full.id);
+      setEditingId(duplicate ? null : full.id);
       setRoster(full.allowedStudents?.length ? full.allowedStudents : null);
       setDraft({
-        title: full.title,
+        title: duplicate ? `Copy of ${full.title}`.slice(0,200) : full.title,
+        shuffleQuestions: !!full.shuffleQuestions,
+        shuffleOptions: !!full.shuffleOptions,
+        description: full.description,
+        proctorSettings: full.proctorSettings,
         subject: full.subject,
         grade: full.grade,
         duration: full.duration,
-        scheduledAt: toLocalDatetimeInput(full.scheduledAt),
+        scheduledAt: duplicate ? '' : toLocalDatetimeInput(full.scheduledAt),
         passingMarks: full.passingMarks,
         totalMarks: full.totalMarks,
       });
-      setQuestions(
-        (full.questions || []).map(q => ({
-          id: q.id || crypto.randomUUID(),
-          text: q.text,
-          options: (q.options || []).map(o => o.text),
-          correct: Math.max(0, (q.options || []).findIndex(o => o.isCorrect)),
-          marks: q.marks || 4,
-        }))
-      );
+      setQuestions(full.questions.map(draftQuestion));
       setOpen(true);
     } catch (err) {
       error((err as { message?: string } | null)?.message || 'Unable to load exam details');
     }
   };
 
+  const reviewAfter = draft.proctorSettings?.reviewAfterFlags ?? 3;
+  const autoAfter = draft.proctorSettings?.autoDisqualifyOnFlags ?? (defaultAuto ? 3 : 0);
+  const automatic = autoAfter > 0;
   const buildPayload = () => ({
     ...draft,
+    proctorSettings: { ...draft.proctorSettings, autoDisqualifyOnFlags: autoAfter },
     allowedStudents: roster ?? [],
     scheduledAt: new Date(draft.scheduledAt),
-    questions: questions.map(q => ({
-      text: q.text,
-      marks: q.marks || 4,
-      difficulty: 'medium',
-      options: q.options.map((option, idx) => ({
-        text: option,
-        isCorrect: idx === q.correct,
-      })),
-    })),
+    questions: questions.map(questionPayload),
   }) as Parameters<typeof examService.createExam>[0];
 
   const handleSave = async () => {
     try {
       setSaving(true);
+      if (!draft.scheduledAt) return error('Choose a schedule for the exam');
       const payload = buildPayload();
       if (editingId) {
         await examService.updateExam(editingId, payload);
@@ -231,6 +254,7 @@ export function ExamsPage() {
   const handlePublish = async () => {
     try {
       setSaving(true);
+      if (!draft.scheduledAt) return error('Choose a schedule for the exam');
       const payload = buildPayload();
       const targetId = editingId
         ? (await examService.updateExam(editingId, payload)).id
@@ -314,7 +338,8 @@ export function ExamsPage() {
                   <td data-label="Duration">{e.duration} min</td>
                   <td data-label="Scheduled">{formatDate(e.scheduledAt)}</td>
                   <td data-label="Status"><Badge variant={statusVariant(e.status)} dot={e.status === 'live'}>{e.status.charAt(0).toUpperCase() + e.status.slice(1)}</Badge></td>
-                  <td className="flex items-center gap-1.5">
+                  <td className="flex flex-wrap items-center gap-1.5">
+                    <Button variant="secondary" size="sm" onClick={() => openEdit(e.id, true)}>Duplicate</Button>
                     {e.status === 'draft' && (
                       <Button variant="secondary" size="sm" icon={<Send size={12} />} onClick={() => handleQuickPublish(e.id)}>
                         Publish
@@ -361,8 +386,31 @@ export function ExamsPage() {
           <div><label className="label">Passing Marks (%)</label><input type="number" className="input" value={draft.passingMarks} onChange={e => setDraft(d => ({ ...d, passingMarks: Number(e.target.value) }))} /></div>
           <div><label className="label">Total Marks (auto)</label><input type="number" className="input bg-gray-50" readOnly value={questions.reduce((s, q) => s + (q.marks || 4), 0)} /></div>
         </div>
+        <div className="mt-4 flex flex-wrap gap-4 text-sm">
+          <label><input type="checkbox" checked={draft.shuffleQuestions} onChange={e => setDraft({ ...draft, shuffleQuestions: e.target.checked })} /> Shuffle questions</label>
+          <label><input type="checkbox" checked={draft.shuffleOptions} onChange={e => setDraft({ ...draft, shuffleOptions: e.target.checked })} /> Shuffle answer options</label>
+        </div>
+        <fieldset className="mt-4 space-y-2 rounded-xl border p-3 text-sm dark:border-slate-700">
+          <legend className="label">Integrity review</legend>
+          <label className="flex flex-wrap items-center gap-2">Flag for review after
+            <input type="number" min={1} max={100} value={reviewAfter} className="input w-20"
+              onChange={e => setDraft({ ...draft, proctorSettings: { ...draft.proctorSettings,
+                reviewAfterFlags: Math.max(1, Math.min(100, Math.floor(Number(e.target.value)))) } })} />
+            recorded flags
+          </label>
+          <label className="block"><input type="checkbox" checked={!automatic}
+            onChange={e => setDraft({ ...draft, proctorSettings: { ...draft.proctorSettings,
+              autoDisqualifyOnFlags: e.target.checked ? 0 : reviewAfter } })} /> Require manual review before disqualification</label>
+          {automatic && <label className="flex flex-wrap items-center gap-2 text-amber-700 dark:text-amber-300">
+            Automatically disqualify after
+            <input type="number" min={1} value={autoAfter} className="input w-20"
+              onChange={e => setDraft({ ...draft, proctorSettings: { ...draft.proctorSettings,
+                autoDisqualifyOnFlags: Math.max(1, Math.floor(Number(e.target.value))) } })} />
+            recorded flags
+          </label>}
+        </fieldset>
         <StudentPicker value={roster} onChange={setRoster} disabled={saving}/>
-        <QuestionBuilder questions={questions} setQuestions={setQuestions} />
+        <QuestionBuilder subject={draft.subject} questions={questions} setQuestions={setQuestions} />
       </Modal>
     </div>
   );

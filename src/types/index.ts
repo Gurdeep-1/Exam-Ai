@@ -14,6 +14,9 @@ export interface User {
   role: UserRole;
   rollNumber?: string;
   institution?: string;
+  department?: string;
+  semester?: string;
+  className?: string;
   avatar?: string;
   createdAt: Date;
   lastLogin?: Date;
@@ -72,6 +75,8 @@ export interface Exam {
   status: ExamStatus;
   questions: Question[];
   allowedStudents: string[];   // student IDs
+  shuffleQuestions?: boolean;
+  shuffleOptions?: boolean;
   proctorSettings: ProctorSettings;
   createdBy: string;           // admin ID
   createdAt: Date;
@@ -90,6 +95,7 @@ export interface ExamSummary {
   endsAt?: Date;
   studentCount: number;
   attemptedCount: number;
+  proctorSettings?: ProctorSettings;
 }
 
 // ── Proctoring ────────────────────────────
@@ -100,6 +106,7 @@ export interface ProctorSettings {
   audioMonitoring: boolean;
   copyPasteBlocking: boolean;
   screenshotBlock: boolean;
+  reviewAfterFlags?: number;
   autoDisqualifyOnFlags: number;  // 0 = disabled, n = flag count
   allowedFaces: number;           // usually 1
 }

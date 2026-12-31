@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timezone
 from typing import Optional
+from random import Random
 
 from fastapi import HTTPException
 
@@ -15,6 +16,7 @@ from app.logger import logger
 from app.models.attempt import Attempt
 from app.models.exam import (
     Exam,
+    Difficulty,
     ExamOption,
     ExamQuestion,
     ExamStatus,
@@ -145,7 +147,19 @@ async def get_exam_for_student(exam_id: str, user: dict) -> dict:
     allowed = exam_db.allowed_students or []
     if allowed and user["id"] not in [str(x) for x in allowed]:
         raise _forbidden("You are not enrolled in this exam")
-    return {"success": True, "data": exam_db.to_student_view()}
+    data = exam_db.to_student_view()
+    order_for_student(data, user["id"])
+    return {"success": True, "data": data}
+
+
+def order_for_student(data: dict, student_id: str) -> None:
+    # Shuffle copies, keeping IDs and the order on every resume and review.
+    seed = f'{data["id"]}:{student_id}'
+    if data.get("shuffleQuestions"):
+        Random(seed).shuffle(data["questions"])
+    if data.get("shuffleOptions"):
+        for question in data["questions"]:
+            Random(f'{seed}:{question["id"]}').shuffle(question["options"])
 
 
 def validate_published_exam(exam: Exam) -> None:
@@ -346,7 +360,7 @@ async def update_question(exam_id: str, qid: str, body: QuestionIn, user: dict) 
     payload = body.model_dump(exclude_none=True)
     q_obj.text = payload["text"]
     q_obj.marks = payload["marks"]
-    q_obj.difficulty = payload["difficulty"]
+    q_obj.difficulty = Difficulty(payload["difficulty"])
     q_obj.explanation = payload.get("explanation")
     q_obj.options = [ExamOption(**opt) for opt in payload["options"]]
     exam_db.recalculate_total_marks()

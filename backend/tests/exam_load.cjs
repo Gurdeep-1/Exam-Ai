@@ -83,6 +83,7 @@ async function run() {
   const login = (role, email) => api('Login', '/auth/login', null, 'POST', { role, email, password });
   const {token: admin} = await login('admin', 'admin@example.org');
   const exam = await api('Create', '/exams', admin, 'POST', {
+    shuffleQuestions: true, shuffleOptions: true,
     title: 'Concurrent exam test', subject: 'Arithmetic', grade: '12',
     duration: 60, passingMarks: 50, scheduledAt: new Date().toISOString(),
     questions: Array.from({length: size}, (_, i) => ({
@@ -113,6 +114,7 @@ async function run() {
   await arrivals(group, async s => {
     const data = await api('Exam view', '/exams/' + examId + '/student', s.token);
     assert.equal(data.questions.length, size);
+    s.order = data.questions.map(q => [q.id, ...q.options.map(o => o.id)]);
     assert(!('isCorrect' in data.questions[0].options[0]));
   });
   await wave(group, async s => {
@@ -140,7 +142,7 @@ async function run() {
   const choice = (s, i) => exam.questions[i].options[i < s.expected ? 0 : 1].id;
   for (let i = 0; i < size; i++) {
     await wave(group, s => api('Save', '/attempts/' + s.attemptId + '/answer', s.token, 'PATCH', {
-      questionId: exam.questions[i].id, selectedOptionId: choice(s, i),
+      questionId: exam.questions[i].id, selectedOptionId: choice(s, i), markedForReview: i % 2 === 0,
     }));
   }
   await wave(group, async s => {
@@ -150,6 +152,7 @@ async function run() {
     a.answers.forEach((answer, i) => {
       assert.equal(answer.questionId, exam.questions[i].id);
       assert.equal(answer.selectedOptionId, choice(s, i));
+      assert.equal(answer.markedForReview, i % 2 === 0);
     });
   });
   await wave(group, async s => {
@@ -162,6 +165,7 @@ async function run() {
   await until('submission notifications', () => completions.size === count);
   await wave(group, async s => {
     const detail = await api('Result', '/results/attempt/' + s.attemptId, s.token);
+    assert.deepEqual(detail.questionResults.map(q => [q.question.id, ...q.options.map(o => o.id)]), s.order);
     assert.equal(detail.attempt.score, s.expected);
     assert.equal(detail.questionResults.filter(q => q.isCorrect).length, s.expected);
   });
@@ -186,6 +190,9 @@ async function run() {
     assert.equal(q.incorrectCount, count - correct);
     assert.equal(q.skippedCount, 0);
   });
+  const attendance = await api('Attendance', '/academics/attendance/' + examId, admin);
+  assert.equal(attendance.length, count);
+  assert(attendance.every(entry => entry.status === 'submitted'));
   assert.equal(stats.attempted, count);
   assert.equal(stats.passed, group.filter(s => s.expected * 2 >= size).length);
   assert.equal(failures.length, 0, 'Unexpected socket disconnects: ' + failures.length);

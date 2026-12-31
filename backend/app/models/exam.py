@@ -51,6 +51,7 @@ class ProctorSettings(BaseModel):
     audio_monitoring: bool = True
     copy_paste_blocking: bool = True
     screenshot_block: bool = False
+    review_after_flags: int = 3
     auto_disqualify_on_flags: int = 0
     allowed_faces: int = 1
 
@@ -80,6 +81,7 @@ def _serialize_proctor_settings(ps: ProctorSettings) -> dict:
         "audioMonitoring": ps.audio_monitoring,
         "copyPasteBlocking": ps.copy_paste_blocking,
         "screenshotBlock": ps.screenshot_block,
+        "reviewAfterFlags": ps.review_after_flags,
         "autoDisqualifyOnFlags": ps.auto_disqualify_on_flags,
         "allowedFaces": ps.allowed_faces,
     }
@@ -91,6 +93,8 @@ class Exam(Record):
     grade: str
     description: Optional[str] = None
     duration: int = Field(..., ge=5, le=480)  # minutes
+    shuffle_questions: bool = False
+    shuffle_options: bool = False
     total_marks: int = 0
     passing_marks: int = Field(..., ge=0)
     scheduled_at: datetime
@@ -137,6 +141,8 @@ class Exam(Record):
             "description": self.description,
             "duration": self.duration,
             "totalMarks": self.total_marks,
+            "shuffleQuestions": self.shuffle_questions,
+            "shuffleOptions": self.shuffle_options,
             "passingMarks": self.passing_marks,
             "scheduledAt": self.scheduled_at.isoformat() if self.scheduled_at else None,
             "endsAt": self.ends_at.isoformat() if self.ends_at else None,

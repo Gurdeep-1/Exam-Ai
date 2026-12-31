@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { StudentImport } from './StudentImport';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { UserPlus, Search, Loader2 } from 'lucide-react';
 import { Button } from '../../components/shared/Button';
@@ -28,27 +29,47 @@ export function StudentsPage() {
   const [search, setSearch] = useState(searchParams.get('search') || '');
   const [students, setStudents] = useState<UserWithStats[]>([]);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(1);
   const [selected, setSelected] = useState<UserWithStats | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [newStudent, setNewStudent] = useState({ name: '', email: '', rollNumber: '', password: '' });
 
+  const latestRequest = useRef(0);
   const loadStudents = useCallback(async (q: string) => {
+    const request = ++latestRequest.current;
     try {
       setLoading(true);
-      const res = await userService.getUsers({ role: 'student', limit: 50, search: q || undefined });
+      const res = await userService.getUsers({ role: 'student', limit: 50, page, search: q || undefined });
+      if (request !== latestRequest.current) return;
       setStudents(res.data);
+      setPages(res.totalPages);
     } catch (err) {
-      error((err as { message?: string } | null)?.message || 'Unable to load students');
+      if (request === latestRequest.current) error((err as Error)?.message || 'Unable to load students');
     } finally {
-      setLoading(false);
+      if (request === latestRequest.current) setLoading(false);
     }
-  }, [error]);
+  }, [error, page]);
 
   useEffect(() => {
     const timer = setTimeout(() => { loadStudents(search); }, 200);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      latestRequest.current++;
+    };
   }, [search, loadStudents]);
+
+  async function saveGroup(student: UserWithStats) {
+    const { department, semester, className } = student;
+    setSaving(true);
+    try {
+      await userService.updateUser(student.id, { department, semester, className });
+      await loadStudents(search);
+      success('Student group saved');
+    } catch (err) { error((err as Error).message); }
+    finally { setSaving(false); }
+  }
 
   const handleAddStudent = async () => {
     if (!newStudent.name.trim() || !newStudent.email.trim() || !newStudent.password) {
@@ -93,13 +114,16 @@ export function StudentsPage() {
           <h1 className="text-2xl font-sora font-extrabold text-gray-900 dark:text-white">Students</h1>
           <p className="text-sm text-gray-500 mt-0.5">Manage student accounts and monitor performance</p>
         </div>
-        <Button icon={<UserPlus size={14} />} onClick={() => setAddOpen(true)}>Add Student</Button>
+        <div className="flex flex-wrap gap-2">
+          <StudentImport refresh={() => { setPage(1); if (page === 1) void loadStudents(search); }} />
+          <Button icon={<UserPlus size={14} />} onClick={() => setAddOpen(true)}>Add Student</Button>
+        </div>
       </div>
 
       <div className="flex items-center gap-2 bg-white dark:bg-surface-dark rounded-xl border border-gray-200 dark:border-surface-dark-4 px-4 py-2.5 max-w-sm shadow-card">
         <Search size={14} className="text-gray-400" />
-        <input value={search} onChange={e => setSearch(e.target.value)}
-          placeholder="Search by name, contact or roll number…"
+        <input value={search} onChange={e => { setSearch(e.target.value); setPage(1); }}
+          placeholder="Search students or groups…"
           className="bg-transparent text-sm outline-none flex-1 min-w-0 text-gray-700 dark:text-gray-300 placeholder:text-gray-400" />
       </div>
 
@@ -124,7 +148,7 @@ export function StudentsPage() {
                       <div className={`w-8 h-8 rounded-lg bg-gradient-to-br ${INITIALS_COLORS[i % 5]} text-white text-xs font-bold flex items-center justify-center flex-shrink-0`}>
                         {s.name.split(' ').map(n => n[0]).join('').slice(0, 2)}
                       </div>
-                      <span className="font-medium text-gray-900 dark:text-white">{s.name}</span>
+                      <span className="font-medium text-gray-900 dark:text-white">{s.name}<span className="block text-xs font-normal text-slate-500 dark:text-slate-400">{[s.department, s.semester, s.className].filter(Boolean).join(' · ')}</span></span>
                     </div>
                   </td>
                   <td data-label="Roll No." className="font-mono text-xs">{s.rollNumber || '—'}</td>
@@ -147,6 +171,12 @@ export function StudentsPage() {
           </tbody>
         </table>
       </div>
+
+      {pages > 1 && <div className="flex items-center justify-center gap-3 text-sm">
+        <Button variant="secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
+        {page} / {pages}
+        <Button variant="secondary" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</Button>
+      </div>}
 
       <Modal open={!!selected} onClose={() => setSelected(null)} size="md"
         title={selected?.name}
@@ -183,6 +213,14 @@ export function StudentsPage() {
                   style={{ width: `${selected.stats?.integrityScore ?? 100}%` }} />
               </div>
             </div>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {(['department', 'semester', 'className'] as const).map(key =>
+                <label key={key}><span className="label">{key === 'className' ? 'Class' : key}</span>
+                  <input className="input" maxLength={key === 'semester' ? 40 : 100} value={selected[key] ?? ''}
+                    onChange={e => setSelected({ ...selected, [key]: e.target.value })} />
+                </label>)}
+            </div>
+            <Button size="sm" variant="secondary" loading={saving} onClick={() => saveGroup(selected)}>Save group</Button>
             <div className="text-xs text-gray-500 space-y-1">
               <p><strong>Contact</strong> {selected.email || selected.phone}</p>
               {selected.institution && <p><strong>Institution</strong> {selected.institution}</p>}

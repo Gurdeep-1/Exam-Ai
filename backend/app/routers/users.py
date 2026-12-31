@@ -18,6 +18,9 @@ _admin = Depends(require_roles("admin", "superadmin"))
 class UpdateUserBody(CamelModel):
     name: Optional[str] = Field(None, min_length=2, max_length=100)
     institution: Optional[str] = None
+    department: Optional[str] = Field(None, max_length=100)
+    semester: Optional[str] = Field(None, max_length=40)
+    class_name: Optional[str] = Field(None, max_length=100)
     is_active: Optional[bool] = None
 
 
@@ -42,7 +45,7 @@ async def roster():
     # Keep the exam picker independent of the per-student statistics queries.
     async with connection() as conn:
         cursor = await conn.execute("""
-            SELECT id, name, roll_number AS "rollNumber", institution, coalesce(email, phone) AS contact
+            SELECT id, name, roll_number AS "rollNumber", institution, department, semester, class_name AS "className", coalesce(email, phone) AS contact
             FROM users WHERE role='student' AND is_active ORDER BY name, id
         """)
         return {"success": True, "data": await cursor.fetchall()}

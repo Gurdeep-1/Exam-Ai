@@ -142,7 +142,7 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
             setTabSwitches(switches);
             setProctorStatus(s => ({
               ...s,
-              tabFocus: !policy.tabSwitchDetection ? 'off' : switches >= 3 ? 'flag' : switches ? 'warn' : 'ok',
+              tabFocus: !policy.tabSwitchDetection ? 'off' : switches >= (policy.reviewAfterFlags ?? 3) ? 'flag' : switches ? 'warn' : 'ok',
               flagCount: fc,
               integrityScore: Math.max(0, 100 - fc * 10),
             }));
@@ -308,9 +308,9 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
       setTabSwitches(tabSwitchCount.current);
       setProctorStatus(s => ({
         ...s,
-        tabFocus: tabSwitchCount.current >= 3 ? 'flag' : 'warn',
+        tabFocus: tabSwitchCount.current >= (policy.reviewAfterFlags ?? 3) ? 'flag' : 'warn',
       }));
-      raiseFlag('tab_switch', `${reason} (${tabSwitchCount.current}×)`, tabSwitchCount.current >= 3 ? 'high' : 'medium');
+      raiseFlag('tab_switch', `${reason} (${tabSwitchCount.current}×)`, tabSwitchCount.current >= (policy.reviewAfterFlags ?? 3) ? 'high' : 'medium');
       window.dispatchEvent(new CustomEvent('proctor:alert', {
         detail: `Tab/window switch detected (${tabSwitchCount.current}×). Please stay on the exam screen!`,
       }));
