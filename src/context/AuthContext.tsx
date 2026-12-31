@@ -1,10 +1,12 @@
 import React, { createContext, useContext, useReducer, useEffect, useCallback } from 'react';
 import type { User, AuthState, LoginCredentials, AuthResponse, UserRole } from '../types';
 import { authService } from '../services/authService';
+import { disconnectSocket } from '../services/socketSession';
 import { tokenStorage } from '../utils/tokenStorage';
 
 // ── State ──────────────────────────────────────────────────
 type AuthAction =
+  | { type: 'RESTORE_FAILED' }
   | { type: 'LOGIN_START' }
   | { type: 'LOGIN_SUCCESS'; payload: AuthResponse }
   | { type: 'LOGIN_FAILURE'; payload: string }
@@ -12,7 +14,8 @@ type AuthAction =
   | { type: 'REFRESH_TOKEN'; payload: string }
   | { type: 'UPDATE_USER'; payload: Partial<User> };
 
-const initialState: AuthState & { error: string | null; isAuthenticating: boolean } = {
+const initialState: AuthState & { error: string | null; isAuthenticating: boolean; restoreFailed: boolean } = {
+  restoreFailed:    false,
   user:             null,
   token:            null,
   isAuthenticated:  false,
@@ -23,14 +26,18 @@ const initialState: AuthState & { error: string | null; isAuthenticating: boolea
 
 function authReducer(state: typeof initialState, action: AuthAction): typeof initialState {
   switch (action.type) {
+    case 'RESTORE_FAILED':
+      return { ...initialState, isLoading: false, restoreFailed: true };
     case 'LOGIN_START':
       return { ...state, isAuthenticating: true, error: null };
     case 'LOGIN_SUCCESS':
       return {
         ...state,
+        restoreFailed:    false,
         user:             action.payload.user,
         token:            action.payload.token,
         isAuthenticated:  true,
+        isLoading:        false,
         isAuthenticating: false,
         error:            null,
       };
@@ -49,6 +56,7 @@ function authReducer(state: typeof initialState, action: AuthAction): typeof ini
 
 // ── Context ────────────────────────────────────────────────
 type AuthContextValue = typeof initialState & {
+  finishLogin: (response: AuthResponse) => void;
   login:       (credentials: LoginCredentials) => Promise<void>;
   logout:      () => void;
   refreshToken:() => Promise<void>;
@@ -62,116 +70,100 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(authReducer, initialState);
 
-  // Rehydrate from storage on mount
+  // The health probe and HTTP request already have bounded timeouts. Keep
+  // the requested route mounted until the backend has finished waking up.
   useEffect(() => {
-    let mounted = true;
-    const timeout = setTimeout(() => {
-      if (!mounted) return;
-      // Safety timeout: if rehydration takes too long, just logout
-      console.warn('[Auth] Rehydration timeout, logging out');
-      dispatch({ type: 'LOGOUT' });
-    }, 5000);
-
-    (async () => {
+    let active = true;
+    async function restore() {
       try {
         const stored = tokenStorage.get();
-        if (stored?.token && stored?.user) {
-          if (!mounted) return;
-          console.log('[Auth] Rehydrating from memory store');
-          dispatch({
-            type: 'LOGIN_SUCCESS',
-            payload: { user: stored.user, token: stored.token, refreshToken: stored.refreshToken ?? '' },
-          });
-          clearTimeout(timeout);
+        if (stored?.token && stored.user) {
+          dispatch({ type: 'LOGIN_SUCCESS', payload: stored });
           return;
         }
-
-        // Try session rehydration using stored user + refresh token (sessionStorage)
-        try {
-          const userJson = sessionStorage.getItem('examai_user');
-          const refreshToken = sessionStorage.getItem('examai_refresh');
-          if (userJson && refreshToken) {
-            const user = JSON.parse(userJson);
-            console.log('[Auth] Attempting session rehydration with refresh token');
-            // Exchange refresh token for a fresh access token
-            try {
-              const resp = await authService.refresh(refreshToken);
-              if (!mounted) return;
-              const auth = { user, token: resp.token, refreshToken: resp.refreshToken ?? refreshToken };
-              tokenStorage.set(auth);
-              dispatch({ type: 'LOGIN_SUCCESS', payload: auth });
-              clearTimeout(timeout);
-              return;
-            } catch (e) {
-              console.warn('[Auth] Session refresh failed:', (e as Error).message);
-              // fallthrough to logout
-            }
-          }
-        } catch (e) {
-          console.warn('[Auth] Session storage error:', (e as Error).message);
+        const refresh = sessionStorage.getItem('examai_refresh');
+        if (refresh && tokenStorage.hadSession()) {
+          const auth = await authService.refresh(refresh);
+          if (!active || sessionStorage.getItem('examai_refresh') !== refresh) return;
+          tokenStorage.set(auth);
+          dispatch({ type: 'LOGIN_SUCCESS', payload: auth });
+          return;
         }
-
-        if (!mounted) return;
-        console.log('[Auth] No session found, logging out');
-        dispatch({ type: 'LOGOUT' });
-        clearTimeout(timeout);
       } catch (err) {
-        console.error('[Auth] Rehydration error:', err);
-        if (mounted) {
-          dispatch({ type: 'LOGOUT' });
-          clearTimeout(timeout);
+        if (!active) return;
+        const status = (err as { statusCode?: number }).statusCode;
+        if (status === 401) tokenStorage.clear();
+        if (tokenStorage.hadSession() && (!status || status >= 500 || status === 429)) {
+          dispatch({ type: 'RESTORE_FAILED' });
+          return;
         }
       }
-    })();
-    return () => { 
-      mounted = false;
-      clearTimeout(timeout);
-    };
+      if (active) dispatch({ type: 'LOGOUT' });
+    }
+    void restore();
+    return () => { active = false; };
   }, []);
 
-  // Auto-refresh token 5 minutes before expiry
-  useEffect(() => {
-    if (!state.token) return;
-    const payload = parseJwt(state.token);
-    if (!payload?.exp) return;
-    const expVal = typeof payload.exp === 'number' ? payload.exp : Number(payload.exp);
-    if (Number.isNaN(expVal)) { logout(); return; }
-    const msUntilRefresh = expVal * 1000 - Date.now() - 5 * 60 * 1000;
-    if (msUntilRefresh <= 0) { logout(); return; }
-    const timer = setTimeout(refreshToken, msUntilRefresh);
-    return () => clearTimeout(timer);
-  }, [state.token]);
+  const finishLogin = useCallback((response: AuthResponse) => {
+    tokenStorage.set(response);
+    dispatch({ type: 'LOGIN_SUCCESS', payload: response });
+  }, []);
 
   const login = useCallback(async (credentials: LoginCredentials) => {
     dispatch({ type: 'LOGIN_START' });
     try {
       const response = await authService.login(credentials);
-      tokenStorage.set(response);
-      dispatch({ type: 'LOGIN_SUCCESS', payload: response });
+      finishLogin(response);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Login failed';
       dispatch({ type: 'LOGIN_FAILURE', payload: msg });
       throw err;
     }
-  }, []);
+  }, [finishLogin]);
 
   const logout = useCallback(() => {
     authService.logout().catch(() => {});
+    disconnectSocket();
     tokenStorage.clear();
     dispatch({ type: 'LOGOUT' });
   }, []);
 
   const refreshToken = useCallback(async () => {
+    const stored = tokenStorage.get();
+    if (!stored?.refreshToken) return;
     try {
-      const stored = tokenStorage.get();
-      if (!stored?.refreshToken) { logout(); return; }
-      const { token } = await authService.refresh(stored.refreshToken);
-      tokenStorage.updateToken(token);
-      dispatch({ type: 'REFRESH_TOKEN', payload: token });
-    } catch {
-      logout();
+      const renewed = await authService.refresh(stored.refreshToken);
+      if (tokenStorage.get()?.refreshToken !== stored.refreshToken) return;
+      tokenStorage.set(renewed);
+      dispatch({ type: 'REFRESH_TOKEN', payload: renewed.token });
+    } catch (err) {
+      if (tokenStorage.get()?.refreshToken !== stored.refreshToken) return;
+      if ((err as { statusCode?: number }).statusCode === 401) {
+        logout();
+      } else {
+        // A temporary connection failure must not sign a student out mid-exam.
+        throw err;
+      }
     }
   }, [logout]);
+
+  useEffect(() => {
+    if (!state.token) return;
+    const expiry = Number(parseJwt(state.token)?.exp);
+    if (!Number.isFinite(expiry)) { logout(); return; }
+    const remaining = expiry * 1000 - Date.now();
+    const delay = Math.max(1000, remaining - Math.min(300_000, remaining / 3));
+    let active = true;
+    const renew = async () => {
+      try {
+        await refreshToken();
+      } catch {
+        if (active) timer = setTimeout(renew, 30_000);
+      }
+    };
+    let timer = setTimeout(renew, delay);
+    return () => { active = false; clearTimeout(timer); };
+  }, [state.token, refreshToken, logout]);
 
   const updateUser = useCallback((data: Partial<User>) => {
     dispatch({ type: 'UPDATE_USER', payload: data });
@@ -184,7 +176,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [state.user]);
 
   return (
-    <AuthContext.Provider value={{ ...state, login, logout, refreshToken, updateUser, hasRole }}>
+    <AuthContext.Provider value={{ ...state, login, finishLogin, logout, refreshToken, updateUser, hasRole }}>
       {children}
     </AuthContext.Provider>
   );

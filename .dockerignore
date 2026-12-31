@@ -1,0 +1,17 @@
+**
+!package*.json
+!index.html
+!*.config.*
+!tsconfig*.json
+!src
+!src/**
+!scripts
+!scripts/check-bundle.mjs
+!backend
+!backend/requirements.txt
+!backend/main.py
+!backend/app
+!backend/app/**
+!backend/migrations
+!backend/migrations/**
+**/__pycache__

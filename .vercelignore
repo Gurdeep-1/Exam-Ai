@@ -1,0 +1,10 @@
+.env
+.env.*
+*.env
+.local/
+logs/
+backend/
+config/
+dist/
+node_modules/
+coverage/

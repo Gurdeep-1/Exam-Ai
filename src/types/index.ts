@@ -8,10 +8,15 @@ export type UserRole = 'admin' | 'student' | 'superadmin';
 export interface User {
   id: string;
   name: string;
-  email: string;
+  email: string | null;
+  phone?: string | null;
+  authenticatorEnabled?: boolean;
   role: UserRole;
   rollNumber?: string;
   institution?: string;
+  department?: string;
+  semester?: string;
+  className?: string;
   avatar?: string;
   createdAt: Date;
   lastLogin?: Date;
@@ -27,6 +32,7 @@ export interface AuthState {
 export interface LoginCredentials {
   email: string;
   password: string;
+  authenticatorCode?: string;
   role: UserRole;
 }
 
@@ -69,6 +75,8 @@ export interface Exam {
   status: ExamStatus;
   questions: Question[];
   allowedStudents: string[];   // student IDs
+  shuffleQuestions?: boolean;
+  shuffleOptions?: boolean;
   proctorSettings: ProctorSettings;
   createdBy: string;           // admin ID
   createdAt: Date;
@@ -84,8 +92,10 @@ export interface ExamSummary {
   totalMarks: number;
   status: ExamStatus;
   scheduledAt: Date;
+  endsAt?: Date;
   studentCount: number;
   attemptedCount: number;
+  proctorSettings?: ProctorSettings;
 }
 
 // ── Proctoring ────────────────────────────
@@ -95,6 +105,8 @@ export interface ProctorSettings {
   tabSwitchDetection: boolean;
   audioMonitoring: boolean;
   copyPasteBlocking: boolean;
+  screenshotBlock: boolean;
+  reviewAfterFlags?: number;
   autoDisqualifyOnFlags: number;  // 0 = disabled, n = flag count
   allowedFaces: number;           // usually 1
 }
@@ -122,7 +134,7 @@ export interface ProctoringFlag {
   resolved: boolean;
 }
 
-export type ProctorCheckStatus = 'ok' | 'warn' | 'flag';
+export type ProctorCheckStatus = 'ok' | 'warn' | 'flag' | 'off' | 'pending' | 'unavailable';
 
 export interface ProctorStatus {
   faceDetected: ProctorCheckStatus;
@@ -191,6 +203,7 @@ export interface ClassResult {
 
 export interface ExamStats {
   totalStudents: number;
+  disqualified: number;
   attempted: number;
   passed: number;
   failed: number;
