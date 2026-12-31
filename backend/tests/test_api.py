@@ -46,6 +46,7 @@ class TestExamAIFastAPI(unittest.TestCase):
                 "BREVO_API_KEY": "", "SMTP_HOST": "",
                 "SMS_WEBHOOK_URL": "",
                 "OLLAMA_MODEL": "",
+                "PREVIEW_CLIENT_URLS": "https://preview.example.org,https://next.example.org",
                 "DATABASE_URL": make_conninfo(dsn, options=f"-c search_path={schema}"),
                 "JWT_SECRET": uuid4().hex,
                 "JWT_REFRESH_SECRET": uuid4().hex,
@@ -168,6 +169,28 @@ class TestExamAIFastAPI(unittest.TestCase):
                         "https://user@example.org", "https://example.org?query"]:
             with self.assertRaises(ValueError):
                 Settings(_env_file=None, client_url=invalid)
+
+    def test_preview_origins_are_optional_and_exact(self):
+        from app.config import Settings
+        primary = "https://exam.example.org"
+        def origins(value):
+            return Settings(_env_file=None, client_url=primary, preview_client_urls=value).client_origins
+        self.assertEqual(origins(""), [primary])
+        self.assertEqual(origins(f"https://ONE.example.org:443/, {primary}, https://two.example.org, https://one.example.org"),
+                         [primary, "https://one.example.org", "https://two.example.org"])
+        for invalid in ["https://*.example.org", "*", "http://example.org", "https://example.org/login"]:
+            with self.assertRaises(ValueError):
+                origins(invalid)
+        for origin in ["https://preview.example.org", "https://next.example.org", "https://other.example.org"]:
+            response = self.client.options("/api/auth/login", headers={
+                "Origin": origin, "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "authorization,content-type",
+            })
+            if origin == "https://other.example.org":
+                self.assertNotIn("access-control-allow-origin", response.headers)
+            else:
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.headers["access-control-allow-origin"], origin)
 
     def test_shared_network_login_limits(self):
         from unittest.mock import patch

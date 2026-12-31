@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     node_env: str = "development"
     port: int = 5001
     client_url: str = "http://localhost:3000"
+    preview_client_urls: str = ""
 
     @field_validator("client_url")
     @classmethod
@@ -36,7 +37,7 @@ class Settings(BaseSettings):
         parsed = urlsplit(origin)
         if (parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username is not None
                 or parsed.path or "?" in origin or "#" in origin or any(c.isspace() for c in origin)
-                or parsed.netloc.endswith(":") or "\\" in origin):
+                or parsed.netloc.endswith(":") or "\\" in origin or "*" in origin or "," in origin):
             raise ValueError("Use the frontend origin without a path for CLIENT_URL")
         # Match browser Origin serialization for both CORS and Socket.IO.
         host = parsed.hostname.encode("idna").decode("ascii")
@@ -46,6 +47,19 @@ class Settings(BaseSettings):
         default = 443 if parsed.scheme == "https" else 80
         suffix = f":{port}" if port is not None and port != default else ""
         return f"{parsed.scheme}://{host}{suffix}"
+
+    @field_validator("preview_client_urls")
+    @classmethod
+    def normalize_previews(cls, value: str) -> str:
+        origins = [cls.frontend_origin(item) for item in value.split(",") if item.strip()]
+        if any(not origin.startswith("https://") for origin in origins):
+            raise ValueError("Use exact HTTPS origins for PREVIEW_CLIENT_URLS")
+        return ",".join(dict.fromkeys(origins))
+
+    @property
+    def client_origins(self) -> list[str]:
+        # Invitations always use client_url. Only listed preview sites share browser access.
+        return [self.client_url, *(url for url in self.preview_client_urls.split(",") if url and url != self.client_url)]
 
     # ── Database ──────────────────────────────────────────
     database_url: str = "postgresql:///examai"

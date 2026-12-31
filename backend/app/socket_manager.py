@@ -29,7 +29,7 @@ from app.models.user import User
 
 sio = socketio.AsyncServer(
     async_mode="asgi",
-    cors_allowed_origins=[get_settings().client_url],
+    cors_allowed_origins=get_settings().client_origins,
     ping_timeout=60,
     ping_interval=25,
     logger=False,

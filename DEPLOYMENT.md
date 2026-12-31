@@ -8,9 +8,15 @@ Use this configuration for a personal, non-commercial pilot with synthetic stude
 - Keep SMS and paid add-ons disabled. Use the included provider domains. No custom domain or external uptime monitor is needed.
 - Render Free can sleep after 15 idle minutes and may take about a minute to restart. Background grading and queued messages pause while the process is asleep. Its free PostgreSQL database expires after 30 days. The included blueprint provisions only the API and uses an external PostgreSQL URL.
 
-## Manual deployment for this repository
+## Public site and trusted previews
 
-Use the existing [Gurdeep-1/Exam-Ai](https://github.com/Gurdeep-1/Exam-Ai) repository, branch `feat/fastapi-migration-and-live-proctoring`, and existing Vercel project `exam-ai-aapu`. The current `main` branch has the legacy Node/MongoDB application. Leave that production deployment unchanged. Do not use the old Render address in its README. The preview build needs a separate FastAPI URL.
+The public frontend uses `https://exam-ai-aapu.vercel.app`. Set `VITE_BACKEND_URL` in both Vercel Production and Preview to the FastAPI HTTPS origin. Deploy the reviewed feature commit explicitly to Production. A push to a feature branch only builds a preview on Vercel. Check the source commit before deploying from `main`, which still contains the older application.
+
+On Render set `CLIENT_URL` to the public frontend origin. Invitations use this address. To share the same API and database with trusted previews, set `PREVIEW_CLIENT_URLS` to their exact HTTPS branch origins separated by commas. Leave it empty for production-only access. Both HTTP and Socket.IO use this list. Keep preview protection enabled. Run `npm run check:deployment -- API_ORIGIN FRONTEND_ORIGIN` for each configured site after deploying.
+
+## Setting up a separate preview
+
+Use the existing [Gurdeep-1/Exam-Ai](https://github.com/Gurdeep-1/Exam-Ai) repository, branch `feat/fastapi-migration-and-live-proctoring`, and Vercel project `exam-ai-aapu`. The following steps describe a standalone staging setup with its own FastAPI service and database.
 
 ### 1. Create the database
 
