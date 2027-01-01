@@ -1,3 +1,4 @@
+import { isDemo } from '../demo/mode';
 import { useState, useEffect, useCallback } from 'react';
 import { socketService }   from '../services/socketService';
 import type { ProctorStatus, ProctoringFlag } from '../types';
@@ -32,6 +33,27 @@ export function useProctor(examId: string): UseProctorReturn {
     setRecentFlags([]);
     setConnected(false);
     if (!examId) return;
+    if (isDemo) {
+      let active = true;
+      const refresh = async () => {
+        const { demo } = await import('../demo/data');
+        if (!active) return;
+        const next = new Map<string, StudentSession>();
+        for (const a of demo.attempts) {
+          if (a.examId !== examId || a.status !== 'in_progress') continue;
+          const name = demo.students.find(s => s.id === a.studentId)?.name ?? a.studentId;
+          next.set(a.studentId, {
+            studentId: a.studentId, name, flags: a.flags, joinedAt: new Date(a.startedAt), lastSeen: new Date(), isActive: true,
+            status: { faceDetected: 'off', eyeContact: 'off', audioNormal: 'off', tabFocus: a.flags.length ? 'warn' : 'ok',
+              flagCount: a.flags.length, integrityScore: Math.max(0, 100 - a.flags.length * 10) },
+          });
+        }
+        setSessions(next);
+      };
+      void refresh();
+      window.addEventListener('examai:demo-sessions', refresh);
+      return () => { active = false; window.removeEventListener('examai:demo-sessions', refresh); };
+    }
     const socket = socketService.connect();
     const joinRoom = () => socketService.joinProctorRoom(examId);
     socket.on('connect', joinRoom);

@@ -1,0 +1,7 @@
+/* Reserve space for the role switcher above the app's sticky navigation. */
+.demo-shell :is(header, aside).sticky {
+  top: 2.75rem;
+}
+.demo-shell aside.sticky {
+  height: calc(100dvh - 2.75rem);
+}

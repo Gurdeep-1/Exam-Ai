@@ -66,6 +66,17 @@ type AuthContextValue = typeof initialState & {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+// The portfolio preview never mounts the session restoration or token effects.
+export function DemoSession({ user, children }: { user: User; children: React.ReactNode }) {
+  function unavailable(): never { throw new Error('Account changes are unavailable in the demo.'); }
+  return <AuthContext.Provider value={{
+    ...initialState, user, isAuthenticated: true, isLoading: false,
+    hasRole: role => Array.isArray(role) ? role.includes(user.role) : user.role === role,
+    login: unavailable, finishLogin: unavailable, refreshToken: unavailable, updateUser: unavailable,
+    logout: () => { /* Sign out links return to the demo chooser. */ },
+  }}>{children}</AuthContext.Provider>;
+}
+
 // ── Provider ───────────────────────────────────────────────
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(authReducer, initialState);

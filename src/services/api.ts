@@ -1,3 +1,4 @@
+import { isDemo } from '../demo/mode';
 import axios, { type AxiosInstance, type AxiosError } from 'axios';
 import { backendOrigin, backendReady } from './backendReady';
 import { installExamTransport } from './examTransport';
@@ -19,11 +20,16 @@ const api: AxiosInstance = axios.create({
   },
 });
 
-installExamTransport(api);
+if (isDemo) {
+  api.defaults.adapter = async config => (await import('../demo/adapter')).demoAdapter(config);
+} else {
+  installExamTransport(api);
+}
 
 // ── Request interceptor — attach access token ──────────────
 api.interceptors.request.use(
   async (config) => {
+    if (isDemo) return config;
     await waitForServer();
     const stored = tokenStorage.get();
     if (stored?.token && !config.headers.has('Authorization')) {
@@ -58,7 +64,7 @@ api.interceptors.response.use(
 
     // Auto-refresh on 401 TOKEN_EXPIRED
     if (
-      error.response?.status === 401 &&
+      !isDemo && error.response?.status === 401 &&
       error.response.data?.code === 'TOKEN_EXPIRED' &&
       !original._retry
     ) {

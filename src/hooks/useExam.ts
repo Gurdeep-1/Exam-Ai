@@ -1,3 +1,4 @@
+import { isDemo } from '../demo/mode';
 import { persistPending, readPending } from '../utils/pendingAnswers';
 import { watchExamFocus } from '../utils/examFocus';
 import { useNavigate } from 'react-router-dom';
@@ -232,10 +233,26 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
     }
   }, [proctorStatus, exam, attemptId, isSubmitted]);
 
-  // ── Socket + timer setup ───────────────────────────────
+  useEffect(() => {
+    if (!exam || isSubmitted) return;
+    timerRef.current = setInterval(() => {
+      const remaining = Math.max(0, Math.ceil((deadline.current - Date.now()) / 1000));
+      setTimeRemaining(remaining);
+      if (remaining === 0) {
+        finalizeSubmission(true).catch(() => {
+          window.dispatchEvent(new CustomEvent('proctor:alert', { detail: 'Reconnecting to submit the exam.' }));
+        });
+      }
+    }, 1000);
+
+    return () => clearInterval(timerRef.current);
+  }, [exam, isSubmitted, finalizeSubmission]);
+
+  // ── Live connection ───────────────────────────────────
   useEffect(() => {
     if (!exam || isSubmitted) return;
 
+    if (isDemo) return;
     const socket = socketService.connect();
     const joinRoom = () => socketService.joinExam(examId, attemptId, latestStatus.current);
     function syncConnection() {
@@ -266,16 +283,6 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
       window.dispatchEvent(new CustomEvent('proctor:terminated', { detail: reason }));
     });
 
-    timerRef.current = setInterval(() => {
-      const remaining = Math.max(0, Math.ceil((deadline.current - Date.now()) / 1000));
-      setTimeRemaining(remaining);
-      if (remaining === 0) {
-        finalizeSubmission(true).catch(() => {
-          window.dispatchEvent(new CustomEvent('proctor:alert', { detail: 'Reconnecting to submit the exam.' }));
-        });
-      }
-    }, 1000);
-
     heartbeatRef.current = setInterval(() => {
       if (socket.connected) socketService.sendHeartbeat(attemptId, latestStatus.current);
     }, 5000);
@@ -288,16 +295,15 @@ export function useExam(examId: string, attemptId: string): UseExamReturn {
       socket.off('connect', joinRoom);
       socket.off('exam:completed');
       socketService.disconnect();
-      clearInterval(timerRef.current);
       clearInterval(heartbeatRef.current);
       socketService.off('proctor:warning');
       socketService.off('exam:terminated');
     };
-  }, [exam, examId, attemptId, isSubmitted, finalizeSubmission, navigate]);
+  }, [exam, examId, attemptId, isSubmitted, navigate]);
 
   // ── Security: Tab switch, blur, clipboard & fullscreen ─
   useEffect(() => {
-    if (!exam || isSubmitted) return;
+    if (isDemo || !exam || isSubmitted) return;
     const policy = exam.proctorSettings;
     function handleSwitch(reason: string) {
       const now = Date.now();

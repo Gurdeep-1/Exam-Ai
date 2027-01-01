@@ -1,3 +1,4 @@
+import { isDemo } from '../../demo/mode';
 import { DashboardBrand } from '../../components/shared/DashboardBrand';
 import { ThemeToggle } from '../../components/shared/ThemeToggle';
 import { openSocket } from '../../services/socketService';
@@ -35,6 +36,7 @@ export function AdminLayout() {
   const [lastAlert, setLastAlert] = useState<string | null>(null);
   const { info } = useToast();
   useEffect(() => {
+    if (isDemo) return;
     const alerts = openSocket();
     alerts.on('admin:notification', ({ examId, message }: { examId: string; message: string }) => {
       info(message);

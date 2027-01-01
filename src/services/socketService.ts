@@ -1,3 +1,4 @@
+import { isDemo } from '../demo/mode';
 import { io, Socket } from 'socket.io-client';
 import { backendOrigin } from './backendReady';
 import { tokenStorage } from '../utils/tokenStorage';
@@ -6,6 +7,7 @@ import type { ProctorStatus, ProctoringFlag } from '../types';
 import { socket, connectSocket, disconnectSocket } from './socketSession';
 
 export function openSocket(): Socket {
+  if (isDemo) throw new Error('Live connections are disabled in the demo.');
   const client = io(backendOrigin || window.location.origin, {
     auth: (cb) => cb({ token: tokenStorage.get()?.token }),
     transports: ['websocket', 'polling'],

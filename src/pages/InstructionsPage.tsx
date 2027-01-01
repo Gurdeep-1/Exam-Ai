@@ -1,3 +1,4 @@
+import { isDemo } from '../demo/mode';
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CheckCircle, Loader2, ShieldCheck, AlertCircle, Clock, FileText, Star, type LucideIcon } from 'lucide-react';
@@ -16,7 +17,7 @@ type CheckState = 'checking' | 'ok' | 'error';
 interface Check { label: string; state: CheckState; }
 
 const RULES = [
-  { allow: true,  parts: ['Allow the devices listed in the system check for this exam.'] },
+  { allow: true,  parts: ['Allow the devices listed in the system check for this exam.'], devices: true },
   { allow: true,  parts: ['You must remain visible on ', 'camera', ' throughout the exam.'] },
   { allow: false, parts: ['Do not switch ', 'tab', 's or open other applications during the exam.'] },
   { allow: false, parts: ['No other person should be visible in your ', 'camera', ' frame.'] },
@@ -68,7 +69,7 @@ export function InstructionsPage() {
       ...(policy.audioMonitoring ? ['Microphone'] : []),
       'Connection',
     ].map(label => ({ label, state: label === 'Connection' ? 'ok' : 'checking' })));
-    if (!needVideo && !policy.audioMonitoring) return;
+    if (isDemo || (!needVideo && !policy.audioMonitoring)) return;
     let stream: MediaStream | null = null;
     let isActive = true;
     let disposeModel: (() => void) | undefined;
@@ -148,6 +149,7 @@ export function InstructionsPage() {
   }, [exam]);
 
   const visibleRules = RULES.filter(rule => {
+    if (isDemo && rule.devices) return false;
     const text = rule.parts;
     if (text.includes('camera')) return exam?.proctorSettings.faceDetection || exam?.proctorSettings.eyeTracking;
     if (text.includes('tab')) return exam?.proctorSettings.tabSwitchDetection;
@@ -219,6 +221,7 @@ export function InstructionsPage() {
           </ul>
         </div>
 
+        {isDemo ? <p className="card p-5 text-sm">This demo runs in your browser. Camera, microphone and fullscreen checks are off.</p> :
         <div className="card p-6">
           <h2 className="font-sora font-bold text-gray-900 dark:text-white mb-4">System Check</h2>
           <div className="grid grid-cols-2 gap-3">
@@ -252,14 +255,14 @@ export function InstructionsPage() {
               ))}
             </div>
           </div>
-        </div>
+        </div>}
 
         <div className="card p-5">
           <label className="flex items-start gap-3 cursor-pointer">
             <input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)}
               className="mt-0.5 w-4 h-4 accent-brand-600 cursor-pointer flex-shrink-0" />
             <span className="text-sm text-gray-600 dark:text-gray-400">
-              I have read and agree to the exam instructions and conduct rules. I understand that any violation will be recorded.
+              {isDemo ? 'I’m ready to try this sample exam.' : 'I have read and agree to the exam instructions and conduct rules. I understand that any violation will be recorded.'}
             </span>
           </label>
         </div>
@@ -279,7 +282,7 @@ export function InstructionsPage() {
               setStarting(true);
               try {
                 const attempt = await attemptService.startAttempt(examId);
-                document.documentElement.requestFullscreen?.().catch(() => {});
+                if (!isDemo) document.documentElement.requestFullscreen?.().catch(() => {});
                 navigate(`/exam/${examId}?attemptId=${attempt.id}`);
               } catch (err) {
                 const message = (err as { message?: string } | null)?.message || 'Could not start the exam. Please try again.';

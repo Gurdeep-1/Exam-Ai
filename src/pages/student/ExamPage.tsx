@@ -1,3 +1,4 @@
+import { isDemo } from '../../demo/mode';
 import { ThemeToggle } from '../../components/shared/ThemeToggle';
 import { microphoneMeter, trackUsable } from '../../utils/mediaChecks';
 import { headDirection } from '../../utils/headDirection';
@@ -163,7 +164,7 @@ function ActiveExamContent({
 
   // ── Webcam, Live AI BlazeFace + Head direction + Web Audio Monitoring ──
   useEffect(() => {
-    if (!exam || isSubmitted) return;
+    if (isDemo || !exam || isSubmitted) return;
     const policy = exam.proctorSettings;
     const needVideo = policy.faceDetection || policy.eyeTracking;
     if (!needVideo && !policy.audioMonitoring) return;
@@ -355,7 +356,7 @@ function ActiveExamContent({
     try {
       await submitExam();
       if (streamRef.current) streamRef.current.getTracks().forEach(t => t.stop());
-      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+      if (!isDemo && document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
       navigate(`/result/${attemptId}`, { replace: true });
     } catch {
       setAlert('Submission could not be saved. Check your connection, then submit again.');
@@ -398,7 +399,7 @@ function ActiveExamContent({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className={`flex items-center gap-1.5 ${connection === 'online' ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-300'}`}>
             {offline ? <WifiOff size={14} /> : <Wifi size={14} />}
-            {offline ? 'Offline' : connection === 'online' ? 'Connected' : 'Connecting…'}
+            {isDemo ? 'Local demo' : offline ? 'Offline' : connection === 'online' ? 'Connected' : 'Connecting…'}
           </span>
           <span className={`flex items-center gap-1.5 ${pending ? 'text-amber-700 dark:text-amber-300' : 'text-slate-600 dark:text-slate-300'}`}>
             {pending ? <><CloudOff size={14} /> Changes pending</> : saveStatus === 'saving'

@@ -1,3 +1,4 @@
+import { isDemo } from '../../demo/mode';
 import { useEffect, useState } from 'react';
 import { Save, Shield, Bell, Database, Loader2 } from 'lucide-react';
 import { AccountSettings } from './AccountSettings';
@@ -122,10 +123,11 @@ export function SettingsPage() {
         <p className="text-sm text-gray-500 mt-0.5">Configure AI proctoring, notifications, and platform behaviour</p>
       </div>
 
+      {isDemo ? <p className="card p-4 text-sm">Account security and delivery are disabled. Demo exams always run without device checks.</p> :
       <AccountSettings onSaved={() => {
         settingsService.getSettings().then(data => setSettings(prev => ({ ...prev, delivery: data.delivery })))
           .catch(() => error('Refresh settings to see delivery availability.'));
-      }} />
+      }} />}
 
       <div className="card overflow-hidden">
         <div className="flex items-center gap-2.5 px-6 py-4 border-b border-gray-100 dark:border-surface-dark-4 bg-gray-50 dark:bg-surface-dark-3">

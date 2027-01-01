@@ -1,3 +1,4 @@
+import { isDemo } from './demo/mode';
 import { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -6,6 +7,7 @@ import { HomePage } from './pages/HomePage';
 import { LoadingScreen, ServerNotice } from './components/shared/LoadingScreen';
 import { ToastProvider } from './components/shared/Toast';
 
+const DemoShell = lazy(() => import('./demo/DemoShell'));
 const LoginPage = lazy(() => import('./pages/LoginPage').then(m => ({ default: m.LoginPage })));
 const InstructionsPage = lazy(() => import('./pages/InstructionsPage').then(m => ({ default: m.InstructionsPage })));
 const AdminLayout = lazy(() => import('./pages/admin/AdminLayout').then(m => ({ default: m.AdminLayout })));
@@ -102,6 +104,16 @@ function AppRoutes() {
 }
 
 export default function App() {
+  if (isDemo) return (
+    <BrowserRouter basename="/demo">
+      <ToastProvider>
+        <Suspense fallback={<LoadingScreen />}>
+          <DemoShell><AppRoutes /></DemoShell>
+        </Suspense>
+      </ToastProvider>
+    </BrowserRouter>
+  );
+
   return (
     <BrowserRouter>
       <ServerNotice />

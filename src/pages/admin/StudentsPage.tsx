@@ -1,3 +1,4 @@
+import { isDemo } from '../../demo/mode';
 import { StudentImport } from './StudentImport';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -114,10 +115,11 @@ export function StudentsPage() {
           <h1 className="text-2xl font-sora font-extrabold text-gray-900 dark:text-white">Students</h1>
           <p className="text-sm text-gray-500 mt-0.5">Manage student accounts and monitor performance</p>
         </div>
+        {isDemo ? <p className="text-xs text-gray-500">Use the sample roster. Account creation and imports are disabled.</p> :
         <div className="flex flex-wrap gap-2">
           <StudentImport refresh={() => { setPage(1); if (page === 1) void loadStudents(search); }} />
           <Button icon={<UserPlus size={14} />} onClick={() => setAddOpen(true)}>Add Student</Button>
-        </div>
+        </div>}
       </div>
 
       <div className="flex items-center gap-2 bg-white dark:bg-surface-dark rounded-xl border border-gray-200 dark:border-surface-dark-4 px-4 py-2.5 max-w-sm shadow-card">

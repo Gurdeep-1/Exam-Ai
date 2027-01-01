@@ -1,3 +1,4 @@
+import { isDemo } from '../demo/mode';
 import type { Branding } from '../services/settingsService';
 
 // Embed one high-resolution browser-rendered page. This keeps names in the
@@ -72,7 +73,7 @@ export async function downloadCertificate(result: Result, brand: Branding) {
   text(brand.institutionName || 'ExamAI', titleX, 70, 21, 500);
   text('EXAM   /   RESULT', 661, 69, 12, 126, blue);
   rect(66, 99, 710, 1, '#c7d6e8');
-  text('Examination result certificate', 64, 166, 40, 710);
+  text(isDemo ? 'Demo result · Sample only' : 'Examination result certificate', 64, 166, 40, 710);
   text('This records the result of', 66, 214, 16, 710, muted, 400);
   text(result.name, 65, 258, 32, 710, blue);
   text(result.exam, 66, 302, 22, 710);

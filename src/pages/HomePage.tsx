@@ -79,6 +79,9 @@ export function HomePage() {
                 Create student account
               </button>
             </div>
+            <a href="/demo" className="mt-6 inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-semibold text-blue-800 transition hover:bg-blue-100 dark:bg-blue-950 dark:text-blue-100 dark:border-blue-800">
+              Try interactive demo <ArrowRight size={15} /> <span className="font-normal">No sign-in</span>
+            </a>
             <div className="flex items-center gap-6 mt-10">
               {[['Live','Monitoring'],['Auto','Grading'],['Daily','Challenges'],['CSV','Reports']].map(([n,l]) => (
                 <div key={l}><p className="font-sora text-xl font-extrabold text-gray-900 dark:text-white">{n}</p><p className="text-xs text-gray-400">{l}</p></div>

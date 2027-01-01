@@ -1,3 +1,4 @@
+import { isDemo } from '../../demo/mode';
 import { StudyHelp, useStudyAI } from '../../components/shared/StudyHelp';
 import { DashboardBrand } from '../../components/shared/DashboardBrand';
 import { ThemeToggle } from '../../components/shared/ThemeToggle';
@@ -172,6 +173,7 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
   const eligible = exams.filter(e => !attemptedExamIds.has(e.id) && ['scheduled', 'live'].includes(e.status)
     && (!e.endsAt || new Date(e.endsAt).getTime() > now));
   const availableExams = eligible.filter(e => new Date(e.scheduledAt).getTime() <= now);
+  const demoQuiz = isDemo && availableExams.find(e => e.id === 'quick');
   const upcomingExams = eligible.filter(e => new Date(e.scheduledAt).getTime() > now)
     .sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime());
   const nextExam = upcomingExams[0];
@@ -340,7 +342,7 @@ export function StudentDashboard({ studentName, onNavigate, onStartExam, onResum
             ) : nextExam && !availableExams.length ? (
               <button onClick={() => { setShowSchedule(true); document.getElementById('schedule')?.scrollIntoView({ behavior: 'smooth' }); }} className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-bold text-blue-700 shadow-lg transition hover:-translate-y-0.5 hover:shadow-xl"><Play size={16} fill="currentColor" /> View schedule</button>
             ) : (
-              <button onClick={() => handleNavigate('exams')} className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-bold text-blue-700 shadow-lg transition hover:-translate-y-0.5 hover:shadow-xl"><Play size={16} fill="currentColor" /> Browse exams</button>
+              <button onClick={() => demoQuiz ? handleStartExam(demoQuiz.id) : handleNavigate('exams')} className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-bold text-blue-700 shadow-lg transition hover:-translate-y-0.5 hover:shadow-xl"><Play size={16} fill="currentColor" /> {demoQuiz ? 'Try the 3-question quiz' : 'Browse exams'}</button>
             )}
           </div>
         </section>

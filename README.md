@@ -2,6 +2,10 @@
 
 [Open ExamAI](https://exam-ai-aapu.vercel.app) to manage or take exams with live proctoring and automatic grading.
 
+[Try the interactive demo](https://exam-ai-aapu.vercel.app/demo) without signing in. Choose **Student** to take a three-question quiz, then **View in Admin Results** to see your grade. Choose **Admin** to build an exam, inspect a simulated proctoring alert or export reports.
+
+The demo uses the app’s React screens with fictional records in the current tab. **Reset** restores the examples. Camera, microphone, live connections, account management, imports, messages and AI generation are disabled. For the full backend and live proctoring, use the regular sign-in.
+
 For a personal pilot, follow the [₹0 Vercel, Render and Neon deployment guide](DEPLOYMENT.md). It includes provider limits, setup steps and a smoke test using two students.
 
 Exam-Ai runs a React examination interface, a FastAPI API, an authenticated Socket.IO server and PostgreSQL. The API applies numbered SQL migrations from `backend/migrations` during startup and creates a superadmin in an empty user table. Questions and options belong to each exam. PostgreSQL stores them as JSONB. Attempts reference both the student and the exam, and updates to the same attempt take a row lock.
@@ -57,6 +61,10 @@ Use Node.js 22, Python 3.12 or later, and PostgreSQL 17. Run the commands from t
 3. For a fresh checkout, copy `.env.example` to `.env`. Set `DATABASE_URL` to `postgresql://examai:PASSWORD@127.0.0.1:5432/examai`. Set `TEST_DATABASE_URL` to the corresponding URL ending in `/examai_test`. Percent-encode reserved characters in URL passwords. Use the database owner so startup can create tables.
 4. Set `JWT_SECRET` and `JWT_REFRESH_SECRET` to two different hexadecimal values of at least 32 characters each. Run `openssl rand -hex 32` twice. Set `BOOTSTRAP_ADMIN_NAME`, `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`. Keep the environment file private. Changing the bootstrap password in the environment does not reset a stored password. The email also identifies the administrator eligible for the one-time owner upgrade below.
 5. Run `npm run dev`. Open [the frontend](http://localhost:3000) and sign in with the bootstrap account using the admin role. Vite proxies API and Socket.IO traffic to port 5001. Check [database health](http://localhost:3000/api/health) and [development API docs](http://localhost:5001/api/docs).
+
+### Portfolio demo
+
+Run `npm run client:dev` and open [the demo](http://localhost:3000/demo). You can also link directly to `/demo/admin` or `/demo/student`. No API or database is needed for these routes. To test the production build with Chrome installed, run `npm run client:build` followed by `node scripts/check-demo.mjs`.
 
 ### Login and registration
 

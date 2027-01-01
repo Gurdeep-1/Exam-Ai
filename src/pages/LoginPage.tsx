@@ -124,6 +124,9 @@ export function LoginPage() {
               : signingIn ? 'Sign in to your ExamAI account' : 'Verify your contact with a single-use code.'}
           </p>
 
+          {signingIn && !challenge && <a href="/demo" className="mb-5 block text-sm font-semibold text-brand-600 hover:underline dark:text-brand-400">
+            Try the Admin or Student demo without signing in →
+          </a>}
           {signingIn && <div className="flex p-1 bg-gray-100 dark:bg-surface-dark-3 rounded-xl mb-5 w-fit">
             {(['student', 'admin'] as const).map(r => (
               <button key={r} disabled={busy} aria-pressed={role === r} onClick={() => change('password', r)}

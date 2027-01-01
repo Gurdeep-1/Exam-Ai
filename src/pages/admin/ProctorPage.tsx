@@ -1,3 +1,4 @@
+import { isDemo } from '../../demo/mode';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AlertTriangle, CheckCircle, Send, Ban } from 'lucide-react';
@@ -75,7 +76,7 @@ export function ProctorPage() {
     if (!selectedExamId) return;
     try {
       await proctorService.warnStudent(studentId, selectedExamId, warnMessage);
-      success('Warning sent to student');
+      success(isDemo ? 'Warning simulated. No message was sent.' : 'Warning sent to student');
       setSelectedStudentId(null);
     } catch (err) {
       error((err as { message?: string } | null)?.message || 'Failed to send warning');
@@ -113,6 +114,7 @@ export function ProctorPage() {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-2xl font-sora font-extrabold text-gray-900 dark:text-white">Live Proctoring</h1>
+          {isDemo && <p className="text-sm text-gray-500">Simulated sessions and alerts. No live camera feeds or messages.</p>}
           <div className="flex items-center gap-3 mt-0.5">
             <span className="flex items-center gap-1.5 text-sm text-gray-500">{connected && <span className="live-dot" />}{totalActive} students active</span>
             <span className="text-gray-300">·</span>
@@ -175,7 +177,7 @@ export function ProctorPage() {
             <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 dark:border-surface-dark-4">
               <span className="text-sm font-bold text-gray-900 dark:text-white">AI Log</span>
               {connected ? <span className="flex items-center gap-1 text-xs text-green-600 font-semibold"><span className="live-dot" />Live</span>
-                : <span className="text-xs text-gray-500">{selectedExamId ? 'Connecting…' : 'Offline'}</span>}
+                : <span className="text-xs text-gray-500">{isDemo ? 'Simulation' : selectedExamId ? 'Connecting…' : 'Offline'}</span>}
             </div>
             <div className="divide-y divide-gray-100 dark:divide-surface-dark-4 max-h-80 overflow-y-auto">
               {combinedLog.length === 0 ? (
