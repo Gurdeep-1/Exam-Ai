@@ -33,6 +33,9 @@ function ChooseRole() {
             </Link>
           ))}
         </div>
+        <Link to="/admin/proctor?examId=quick&play=1" className="mx-auto mb-5 flex w-fit items-center gap-2 text-sm font-bold text-blue-700 hover:underline dark:text-blue-400">
+          Watch a proctoring simulation <ArrowRight size={16}/>
+        </Link>
         <p className="text-center text-sm text-slate-500 dark:text-slate-400">Sample data stays in this tab. Switch roles anytime or reset to start over.</p>
         <a href="/" className="mt-5 block text-center text-sm font-semibold hover:underline">Back to ExamAI</a>
       </div>

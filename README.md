@@ -1,10 +1,48 @@
-# Exam-Ai
+# ExamAI
 
-[Open ExamAI](https://exam-ai-aapu.vercel.app) to manage or take exams with live proctoring and automatic grading.
+An online examination platform for building assessments, monitoring live sessions and reviewing grades. Students can resume an interrupted exam, review their answers and download a result certificate.
 
-[Try the interactive demo](https://exam-ai-aapu.vercel.app/demo) without signing in. Choose **Student** to take a three-question quiz, then **View in Admin Results** to see your grade. Choose **Admin** to build an exam, inspect a simulated proctoring alert or export reports.
+**[Try the demo](https://exam-ai-aapu.vercel.app/demo) · [Explore the architecture](https://exam-ai-aapu.vercel.app/architecture) · [Sign in](https://exam-ai-aapu.vercel.app/login) · [Run locally](#local-development)**
 
-The demo uses the app’s React screens with fictional records in the current tab. **Reset** restores the examples. Camera, microphone, live connections, account management, imports, messages and AI generation are disabled. For the full backend and live proctoring, use the regular sign-in.
+![ExamAI homepage with an interactive data structures question](docs/screenshots/home.png)
+
+## Take a quick tour
+
+1. Choose **Student** and take the three-question quiz. Submit it, then choose **View in Admin Results** to find the same score in the class report.
+2. Choose **Demo → Watch a proctoring simulation**. Play or step through three alerts. Open a student card to review the checks, then resolve an event in the log.
+3. Open **Exams**, publish the sample draft and switch to Student to see it on the dashboard. **Reset** restores the examples.
+
+| Student dashboard | Simulated proctor view |
+| --- | --- |
+| ![Student dashboard with quiz and schedule](docs/screenshots/student.png) | ![Proctor dashboard with sample alerts](docs/screenshots/proctor.png) |
+
+The public demo uses the same React screens with fictional records in the current tab. It never requests camera or microphone access. Live monitoring, account creation, imports, notifications and AI generation require the signed-in application.
+
+## Architecture
+
+![A flag travels from the student browser through Socket.IO to the admin dashboard](docs/screenshots/architecture.png)
+
+| Component | Responsibility |
+| --- | --- |
+| [React and TypeScript](src/hooks/useExam.ts) | Queue answer edits, show save status and restore an attempt after a reload. |
+| [FastAPI](backend/app) | Authenticate users, enforce exam access and deadlines, and grade submitted answers. |
+| [PostgreSQL](backend/migrations) | Store exams, attempts and results. Row locks serialize competing edits on the same attempt. |
+| [TensorFlow.js and BlazeFace](src/utils/faceModel.ts) | Run enabled face checks in the browser. Sharing a camera preview requires separate consent. |
+| [Socket.IO](backend/app/socket_manager.py) | Relay presence, flags, warnings and optional preview frames. Room state is in memory, so the current deployment uses one worker. |
+
+## Local benchmark
+
+One local run on 1 January 2027 verified **250 simulated students, 2,500 saved answers and 250 grades**. The proctor received every join and heartbeat. There were zero HTTP or WebSocket retries.
+
+| Operation | Requests | Median | 95th percentile |
+| --- | ---: | ---: | ---: |
+| Start attempt | 250 | 161 ms | 196 ms |
+| Save answer | 2,500 | 154 ms | 301 ms |
+| Resume | 250 | 160 ms | 208 ms |
+| Submit | 250 | 242 ms | 337 ms |
+| Retrieve result | 250 | 286 ms | 419 ms |
+
+The [load test](backend/tests/exam_load.cjs) ran against a disposable PostgreSQL schema and one local API server. Sign-ins ran in groups of eight. The test staggered initial connections, then synchronized each exam operation. It excludes video streams, browser rendering and internet latency. Hosted capacity remains unmeasured. [Reproduce the benchmark](#javascript-size-and-exam-load-tests).
 
 For a personal pilot, follow the [₹0 Vercel, Render and Neon deployment guide](DEPLOYMENT.md). It includes provider limits, setup steps and a smoke test using two students.
 
@@ -64,7 +102,7 @@ Use Node.js 22, Python 3.12 or later, and PostgreSQL 17. Run the commands from t
 
 ### Portfolio demo
 
-Run `npm run client:dev` and open [the demo](http://localhost:3000/demo). You can also link directly to `/demo/admin` or `/demo/student`. No API or database is needed for these routes. To test the production build with Chrome installed, run `npm run client:build` followed by `node scripts/check-demo.mjs`.
+Run `npm run client:dev` and open [the demo](http://localhost:3000/demo). You can also link directly to `/demo/admin` or `/demo/student`. No API or database is needed for these routes. To test the production build with Chrome installed, run `npm run client:build` followed by `node scripts/check-demo.mjs`. Add `--screenshots` to regenerate the four README screenshots with sample data.
 
 ### Login and registration
 

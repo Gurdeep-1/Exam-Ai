@@ -1,165 +1,108 @@
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ArrowRight, ArrowUpRight, Check, Github, GraduationCap, Layers, ScanFace, ShieldCheck, SlidersHorizontal, Trophy } from 'lucide-react';
 import { ThemeToggle } from '../components/shared/ThemeToggle';
-import { useNavigate } from 'react-router-dom';
-import { Shield, Zap, BarChart2, Lock, CheckCircle, Users, ArrowRight } from 'lucide-react';
 
-const FEATURES = [
-  { icon: Shield,    title: 'AI Proctoring Engine',   color: 'from-blue-500 to-indigo-500',   desc: 'Choose face detection, head direction, sound level and tab checks for new exams.' },
-  { icon: BarChart2, title: 'Instant Auto-Grading',   color: 'from-purple-500 to-pink-500',   desc: 'Results appear the moment you submit. Answers matched against the key with full question-by-question review.' },
-  { icon: Lock,      title: 'Account Controls',      color: 'from-teal-500 to-cyan-500',     desc: 'Administrators can deactivate accounts. Students can access their own attempts and results.' },
-  { icon: Zap,       title: 'Real-time Socket Events',color: 'from-amber-500 to-orange-500',  desc: 'Proctors can review flags, view shared camera previews, warn students and end attempts.' },
-  { icon: Users,     title: 'Multi-role Access',      color: 'from-rose-500 to-red-500',      desc: 'Students and administrators have separate dashboards for their work.' },
-  { icon: CheckCircle,title: 'MCQ Exam Builder',      color: 'from-green-500 to-emerald-500', desc: 'Create exams, add MCQs, mark the answer key, set duration and schedule — all from one modal.' },
-];
+const features = [
+  [SlidersHorizontal, 'Build an exam', 'Choose a roster, reuse questions from the bank and set the schedule and review rules.'],
+  [ScanFace, 'Review live flags', 'Follow active sessions, inspect timestamped events and decide when to intervene.'],
+  [Trophy, 'Understand results', 'Compare class performance, review individual answers and export attendance and scores.'],
+] as const;
 
-const STEPS = [
-  { n: '01', title: 'Create Exam', desc: 'Admin builds the MCQ paper, sets the answer key, duration, and schedules it for a class.' },
-  { n: '02', title: 'Prepare for the exam', desc: 'Students sign in, check required devices, review the rules and start an available exam.' },
-  { n: '03', title: 'AI Monitors', desc: 'Enabled checks run in the browser and send flags to proctors for review.' },
-  { n: '04', title: 'Instant Results', desc: 'On submission, answers are auto-graded. Score, grade, and full review are shown immediately.' },
-];
+export function PublicHeader() {
+  const navigate = useNavigate();
+  return <header className="border-b border-slate-200 dark:border-slate-800">
+    <div className="mx-auto flex h-[72px] max-w-7xl items-center gap-2 px-4 sm:gap-5 sm:px-8">
+      <Link to="/" className="mr-auto flex items-center gap-2 font-sora text-lg font-bold tracking-tight sm:text-xl">
+        <span className="rounded-xl bg-blue-600 p-2 text-white"><GraduationCap size={22}/></span>
+        <span>Exam<span className="text-blue-600 dark:text-blue-400">AI</span></span>
+      </Link>
+      <nav className="hidden items-center gap-6 text-sm font-semibold md:flex">
+        <a href="/#features">Features</a>
+        <Link to="/architecture">Architecture</Link>
+        <a href="https://github.com/Gurdeep-1/Exam-Ai" className="flex items-center gap-1"><Github size={16}/> GitHub</a>
+      </nav>
+      <ThemeToggle />
+      <button className="btn-secondary btn-md" onClick={() => navigate('/login')}>Login</button>
+      <button className="btn-primary btn-md hidden sm:inline-flex" onClick={() => navigate('/login', { state: { role: 'admin' } })}>Admin Login</button>
+    </div>
+  </header>;
+}
+
+function SampleQuestion() {
+  const [choice, setChoice] = useState('');
+  const answer = 'Queue';
+  return <section aria-label="Interactive sample question" className="relative isolate overflow-hidden rounded-[28px] bg-[#102659] p-4 text-white shadow-xl sm:p-8">
+    <div aria-hidden className="absolute inset-0 -z-10 opacity-40" style={{ background: 'radial-gradient(#8badff 1px,transparent 1px) 0 0 / 18px 18px, linear-gradient(130deg,#2449ab,transparent)' }} />
+    <div className="mb-6 flex items-center justify-between gap-2 text-xs font-semibold">
+      <span className="flex items-center gap-2"><span className="size-2 rounded-full bg-emerald-300"/> Interactive preview</span>
+      <span className="font-mono text-blue-200">01 / 01</span>
+    </div>
+    <div className="rounded-2xl bg-white p-5 text-slate-950 shadow-lg sm:p-7">
+      <div className="mb-4 flex items-center justify-between text-xs font-bold text-blue-700">
+        <span className="rounded-lg bg-blue-50 px-3 py-1.5">Data structures</span><span>2 marks</span>
+      </div>
+      <h2 className="mb-5 text-lg leading-snug sm:text-xl">Which data structure follows first in, first out (FIFO)?</h2>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {['Stack', 'Queue', 'Tree', 'Graph'].map((value,i) => (
+          <button key={value} onClick={() => setChoice(value)} aria-pressed={choice === value}
+            className={'flex items-center gap-3 rounded-xl border p-3 text-sm font-semibold transition ' + (choice !== value ? 'border-slate-200 hover:border-blue-500 hover:bg-blue-50' :
+              choice === answer ? 'border-emerald-500 bg-emerald-50 text-emerald-800' : 'border-amber-500 bg-amber-50 text-amber-900')}>
+            <span className="grid size-7 place-items-center rounded-lg bg-slate-100 font-mono text-xs text-slate-600">{'ABCD'[i]}</span>{value}
+            {choice === value && <Check size={16}/>}
+          </button>
+        ))}
+      </div>
+    </div>
+    <div className="mt-6 flex min-h-10 items-center justify-between gap-3 text-sm text-blue-100">
+      <p aria-live="polite">{!choice ? 'Choose an answer for instant feedback.' : choice === answer ? 'Correct! A queue follows first in, first out.' : 'Try again. Think of a line at a ticket counter.'}</p>
+      {choice && <button className="font-bold text-white underline" onClick={() => setChoice('')}>Retry</button>}
+    </div>
+  </section>;
+}
 
 export function HomePage() {
   const navigate = useNavigate();
-  return (
-    <div className="font-sans">
-      {/* ── Navbar ── */}
-      <nav className="h-16 bg-white/90 dark:bg-surface-dark/90 backdrop-blur-md border-b border-gray-200 dark:border-surface-dark-4 sticky top-0 z-50">
-        <div className="max-w-6xl mx-auto px-3 sm:px-6 h-full flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-brand-600 to-indigo-500 flex items-center justify-center">
-              <span className="text-white font-sora font-black text-sm">E</span>
-            </div>
-            <span className="hidden sm:inline font-sora font-semibold text-gray-900 dark:text-white">Exam<strong className="text-brand-600">AI</strong></span>
+  return <div className="min-h-screen bg-white text-slate-950 dark:bg-slate-950 dark:text-white">
+    <PublicHeader />
+    <main>
+      <div className="mx-auto grid max-w-7xl items-center gap-10 px-5 py-12 sm:px-8 lg:grid-cols-2 lg:gap-14 lg:py-20">
+        <div>
+          <p className="mb-5 flex items-center gap-2 text-sm font-bold text-blue-700 dark:text-blue-400"><ShieldCheck size={19}/> AI-assisted online exams</p>
+          <h1 className="text-[clamp(2.5rem,5vw,4.5rem)] font-extrabold leading-[1.08] tracking-[-0.055em]">Run the exam.<br/><span className="text-blue-600 dark:text-blue-400">See the results.</span></h1>
+          <p className="mt-6 max-w-lg text-lg leading-relaxed text-slate-600 dark:text-slate-300">Create a quiz, follow live proctoring alerts and see how the class performed. Try both sides of ExamAI in one browser tab.</p>
+          <div className="mt-8 flex flex-wrap items-center gap-3">
+            <a href="/demo" className="btn-primary btn-lg">Try live demo <ArrowRight size={17}/></a>
+            <Link to="/architecture" className="btn-secondary btn-lg"><Layers size={17}/> Explore architecture</Link>
           </div>
-          <div className="hidden md:flex items-center gap-6 text-sm font-medium text-gray-500">
-            <a href="#features" className="hover:text-gray-900 transition-colors">Features</a>
-            <a href="#how"      className="hover:text-gray-900 transition-colors">How it works</a>
-            <a href="#stack"    className="hover:text-gray-900 transition-colors">Tech Stack</a>
-          </div>
-          <div className="flex items-center gap-2">
-            <ThemeToggle />
-            <button onClick={() => navigate('/login')}
-              className="px-2 sm:px-4 py-2 text-sm font-semibold text-gray-600 dark:text-gray-200 hover:text-brand-600 transition-colors">
-              Login
-            </button>
-            <button onClick={() => navigate('/login', { state: { role: 'admin' } })}
-              className="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold rounded-xl transition-all shadow-[0_2px_8px_rgba(37,99,235,0.3)] hover:shadow-[0_4px_16px_rgba(37,99,235,0.4)]">
-              Admin Login →
-            </button>
-          </div>
+          <p className="mt-4 text-sm text-slate-500 dark:text-slate-400">Sample data · No account or camera needed</p>
+          <a className="mt-5 inline-flex items-center gap-2 text-sm font-semibold hover:underline md:hidden" href="https://github.com/Gurdeep-1/Exam-Ai"><Github size={16}/> View GitHub</a>
         </div>
-      </nav>
-
-      {/* ── Hero ── */}
-      <section className="relative overflow-hidden bg-gradient-to-br from-white via-blue-50/30 to-indigo-50/40 dark:from-surface-dark-2 dark:to-surface-dark pt-24 pb-20">
-        <div className="absolute inset-0 bg-[linear-gradient(rgba(37,99,235,0.04)_1px,transparent_1px),linear-gradient(90deg,rgba(37,99,235,0.04)_1px,transparent_1px)] bg-[size:40px_40px]" />
-        <div className="max-w-6xl mx-auto px-6 relative">
-          <div className="max-w-2xl">
-            <span className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-brand-50 border border-brand-100 text-brand-700 text-xs font-semibold rounded-full mb-6">
-              <span className="w-1.5 h-1.5 bg-brand-500 rounded-full animate-pulse-dot" />
-              React + TypeScript + FastAPI + Socket.IO
-            </span>
-            <h1 className="font-sora text-5xl font-extrabold leading-[1.1] tracking-tight text-gray-900 dark:text-white mb-5">
-              The Future of<br/><span className="text-gradient">Secure Online</span><br/>Examinations
-            </h1>
-            <p className="text-lg text-gray-500 dark:text-gray-400 mb-8 leading-relaxed">
-              Schedule assessments, monitor active exams and review results. Students can also practice math and reasoning at their own pace.
-            </p>
-            <div className="flex gap-3 flex-wrap">
-              <button onClick={() => navigate('/login', { state: { role: 'admin' } })}
-                className="flex items-center gap-2 px-6 py-3 bg-brand-600 hover:bg-brand-700 text-white font-semibold rounded-xl transition-all shadow-[0_4px_20px_rgba(37,99,235,0.35)] hover:shadow-[0_8px_32px_rgba(37,99,235,0.45)] hover:-translate-y-0.5">
-                Open Admin Panel <ArrowRight size={15} />
-              </button>
-              <button onClick={() => navigate('/login')}
-                className="flex items-center gap-2 px-6 py-3 bg-white dark:bg-surface-dark border border-gray-200 dark:border-surface-dark-4 text-gray-700 dark:text-gray-300 font-semibold rounded-xl transition-all hover:bg-gray-50 hover:shadow-panel">
-                Student Portal
-              </button>
-              <button onClick={() => navigate('/login', { state: { register: true } })}
-                className="text-sm font-semibold text-brand-600 dark:text-brand-400 hover:underline">
-                Create student account
-              </button>
-            </div>
-            <a href="/demo" className="mt-6 inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-semibold text-blue-800 transition hover:bg-blue-100 dark:bg-blue-950 dark:text-blue-100 dark:border-blue-800">
-              Try interactive demo <ArrowRight size={15} /> <span className="font-normal">No sign-in</span>
-            </a>
-            <div className="flex items-center gap-6 mt-10">
-              {[['Live','Monitoring'],['Auto','Grading'],['Daily','Challenges'],['CSV','Reports']].map(([n,l]) => (
-                <div key={l}><p className="font-sora text-xl font-extrabold text-gray-900 dark:text-white">{n}</p><p className="text-xs text-gray-400">{l}</p></div>
-              ))}
-            </div>
-          </div>
+        <SampleQuestion />
+      </div>
+      <section id="features" className="border-y border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900">
+        <div id="how" className="mx-auto grid max-w-7xl gap-8 px-5 py-12 sm:px-8 md:grid-cols-3">
+          {features.map(([Icon,title,description]) => <article key={title}>
+            <Icon className="mb-4 text-blue-600 dark:text-blue-400" size={26}/>
+            <h2 className="mb-2 text-lg">{title}</h2>
+            <p className="max-w-sm text-slate-600 dark:text-slate-300">{description}</p>
+          </article>)}
         </div>
       </section>
-
-      {/* ── Features ── */}
-      <section className="py-24 bg-white dark:bg-surface-dark" id="features">
-        <div className="max-w-6xl mx-auto px-6">
-          <div className="text-center mb-14">
-            <span className="inline-flex px-3.5 py-1.5 bg-brand-50 border border-brand-100 text-brand-700 text-xs font-bold rounded-full uppercase tracking-wider mb-4">Features</span>
-            <h2 className="font-sora text-4xl font-extrabold text-gray-900 dark:text-white tracking-tight mb-3">Everything you need</h2>
-            <p className="text-gray-500 max-w-lg mx-auto">A complete end-to-end examination management system with AI proctoring, real-time events, and role-based access.</p>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {FEATURES.map(f => (
-              <div key={f.title} className="card-hover p-6">
-                <div className={`w-11 h-11 rounded-xl bg-gradient-to-br ${f.color} flex items-center justify-center mb-4`}>
-                  <f.icon size={20} className="text-white" />
-                </div>
-                <h3 className="font-sora text-base font-bold text-gray-900 dark:text-white mb-2">{f.title}</h3>
-                <p className="text-sm text-gray-500 leading-relaxed">{f.desc}</p>
-              </div>
-            ))}
-          </div>
+      <section className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-5 px-5 py-10 sm:px-8">
+        <h2 className="text-xl">Here for a scheduled exam?</h2>
+        <div className="flex flex-wrap gap-3">
+          <button className="btn-primary btn-md" onClick={() => navigate('/login')}>Student Portal <ArrowUpRight size={15}/></button>
+          <button className="btn-secondary btn-md" onClick={() => navigate('/login', { state: { register: true } })}>Create student account</button>
+          <button className="btn-secondary btn-md" onClick={() => navigate('/login', { state: { role: 'admin' } })}>Open Admin Panel</button>
         </div>
       </section>
-
-      {/* ── How it works ── */}
-      <section className="py-24 bg-surface-2 dark:bg-surface-dark-2" id="how">
-        <div className="max-w-6xl mx-auto px-6">
-          <div className="text-center mb-14">
-            <span className="inline-flex px-3.5 py-1.5 bg-brand-50 border border-brand-100 text-brand-700 text-xs font-bold rounded-full uppercase tracking-wider mb-4">How It Works</span>
-            <h2 className="font-sora text-4xl font-extrabold text-gray-900 dark:text-white tracking-tight">From setup to results in minutes</h2>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-            {STEPS.map((s, i) => (
-              <div key={s.n} className="card p-6 relative">
-                {i < STEPS.length - 1 && <div className="hidden md:block absolute top-8 -right-3 w-6 h-px bg-gray-300 dark:bg-surface-dark-4 z-10" />}
-                <span className="font-mono text-xs font-bold text-brand-500 mb-3 block">{s.n}</span>
-                <h4 className="font-sora font-bold text-gray-900 dark:text-white mb-2">{s.title}</h4>
-                <p className="text-sm text-gray-500 leading-relaxed">{s.desc}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── Tech Stack ── */}
-      <section className="py-20 bg-gray-900 dark:bg-gray-950" id="stack">
-        <div className="max-w-6xl mx-auto px-6 text-center">
-          <h2 className="font-sora text-3xl font-extrabold text-white mb-3">Built with a real stack</h2>
-          <p className="text-gray-400 mb-10">No single-file hacks. Proper separation of concerns, typed throughout.</p>
-          <div className="flex flex-wrap justify-center gap-3">
-            {['React 18','TypeScript','Vite','Tailwind CSS','React Router','TensorFlow.js','BlazeFace','React Hook Form','FastAPI','Python','Socket.IO','JWT','bcrypt','PostgreSQL','Pydantic','SlowAPI','Structlog','Recharts','Lucide'].map(t => (
-              <span key={t} className="px-3.5 py-1.5 bg-white/10 border border-white/15 text-white/80 text-sm font-medium rounded-xl">
-                {t}
-              </span>
-            ))}
-          </div>
-          <div className="flex gap-3 justify-center mt-10">
-            <button onClick={() => navigate('/login', { state: { role: 'admin' } })} className="px-6 py-3 bg-brand-600 hover:bg-brand-700 text-white font-semibold rounded-xl transition-all">
-              Open Admin Panel →
-            </button>
-            <button onClick={() => navigate('/login')} className="px-6 py-3 bg-white/10 hover:bg-white/15 text-white font-semibold rounded-xl transition-all border border-white/20">
-              Student Portal
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {/* Footer */}
-      <footer className="bg-gray-950 text-gray-500 text-sm py-8 text-center border-t border-gray-800">
-        © 2026 ExamAI. Built with React + TypeScript + FastAPI + Socket.IO.
-      </footer>
-    </div>
-  );
+    </main>
+    <footer id="stack" className="border-t border-slate-200 dark:border-slate-800">
+      <div className="mx-auto flex max-w-7xl flex-wrap justify-between gap-4 px-5 py-7 text-sm sm:px-8">
+        <p className="text-slate-600 dark:text-slate-300">React · TypeScript · FastAPI · PostgreSQL · Socket.IO · TensorFlow.js</p>
+        <Link to="/architecture" className="font-semibold hover:underline">How it works →</Link>
+      </div>
+    </footer>
+  </div>;
 }

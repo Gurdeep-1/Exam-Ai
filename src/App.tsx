@@ -7,6 +7,7 @@ import { HomePage } from './pages/HomePage';
 import { LoadingScreen, ServerNotice } from './components/shared/LoadingScreen';
 import { ToastProvider } from './components/shared/Toast';
 
+const ArchitecturePage = lazy(() => import('./pages/ArchitecturePage'));
 const DemoShell = lazy(() => import('./demo/DemoShell'));
 const LoginPage = lazy(() => import('./pages/LoginPage').then(m => ({ default: m.LoginPage })));
 const InstructionsPage = lazy(() => import('./pages/InstructionsPage').then(m => ({ default: m.InstructionsPage })));
@@ -64,6 +65,7 @@ function AppRoutes() {
     <Routes>
       {/* Public */}
       <Route path="/" element={<HomePage />} />
+      <Route path="/architecture" element={<ArchitecturePage />} />
       <Route path="/login" element={<PublicRoute><LoginPage /></PublicRoute>} />
 
       {/* Student */}

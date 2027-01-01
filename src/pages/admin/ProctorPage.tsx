@@ -1,5 +1,5 @@
 import { isDemo } from '../../demo/mode';
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AlertTriangle, CheckCircle, Send, Ban } from 'lucide-react';
 import { Badge } from '../../components/shared/Badge';
@@ -11,6 +11,8 @@ import { useProctor } from '../../hooks/useProctor';
 import { examService } from '../../services/examService';
 import { proctorService, type ProctorFlagItem } from '../../services/proctorService';
 import type { ExamSummary, ProctorStatus } from '../../types';
+
+const Simulation = lazy(() => import('../../demo/Simulation'));
 
 type StudentStatus = 'ok' | 'warn' | 'flag';
 
@@ -53,8 +55,13 @@ export function ProctorPage() {
   useEffect(() => {
     if (!selectedExamId) return;
     let active = true;
-    proctorService.getFlags(selectedExamId).then(flags => { if (active) setPersistedFlags(flags); }).catch(() => {});
-    return () => { active = false; };
+    const refresh = () => proctorService.getFlags(selectedExamId).then(flags => { if (active) setPersistedFlags(flags); }).catch(() => {});
+    void refresh();
+    if (isDemo) window.addEventListener('examai:demo-sessions', refresh);
+    return () => {
+      active = false;
+      if (isDemo) window.removeEventListener('examai:demo-sessions', refresh);
+    };
   }, [selectedExamId, connected]);
 
   useEffect(() => {
@@ -130,6 +137,9 @@ export function ProctorPage() {
         </div>
       </div>
 
+      {isDemo && selectedExamId === 'quick' && totalActive > 0 && (
+        <Suspense fallback={null}><Simulation /></Suspense>
+      )}
       <div className="grid grid-cols-1 xl:grid-cols-4 gap-4">
         <div className="xl:col-span-3">
           {visible.length === 0 ? (
@@ -144,14 +154,14 @@ export function ProctorPage() {
                 const pending = st === 'ok' && checks.includes('pending');
                 const initials = s.name.split(' ').map(p => p[0]).join('').slice(0, 2).toUpperCase();
                 return (
-                  <div key={s.studentId} onClick={() => { setConfirming(false); setReason(''); setSelectedStudentId(s.studentId); }}
+                  <button key={s.studentId} onClick={() => { setConfirming(false); setReason(''); setSelectedStudentId(s.studentId); }}
                     className={`card cursor-pointer overflow-hidden border-2 transition-all hover:shadow-panel ${statusBorder[st]}`}>
                     <div className="aspect-video bg-gradient-to-br from-gray-900 to-gray-800 flex items-center justify-center relative">
-                      <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-brand-500 to-indigo-500 text-white font-bold text-lg flex items-center justify-center">
+                      <div className={st === 'ok' ? "w-14 h-14 rounded-2xl bg-gradient-to-br from-brand-500 to-indigo-500 text-white font-bold text-lg flex items-center justify-center" : "absolute top-2 left-3 text-xs font-bold text-white"}>
                         {initials}
                       </div>
                       {st !== 'ok' && (
-                        <div className={`absolute inset-0 flex items-center justify-center text-xs font-bold text-white gap-1.5 px-2 text-center ${st === 'flag' ? 'bg-red-600/45' : 'bg-amber-500/35'}`}>
+                        <div key={s.flags.length} className={`absolute inset-0 flex items-center justify-center motion-safe:animate-fade-up text-xs font-bold text-white gap-1.5 px-2 text-center ${st === 'flag' ? 'bg-red-600/45' : 'bg-amber-500/35'}`}>
                           <AlertTriangle size={14} /> {s.flags[s.flags.length - 1]?.description || (checks.includes('unavailable') ? 'Monitoring unavailable' : `${s.status.flagCount} flags`)}
                         </div>
                       )}
@@ -165,7 +175,7 @@ export function ProctorPage() {
                         {pending ? 'Checking…' : st === 'ok' ? '✓ OK' : st === 'flag' ? '⚠ Flag' : '! Warn'}
                       </Badge>
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>

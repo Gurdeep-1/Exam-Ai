@@ -1,4 +1,5 @@
 // Exercise the built SPA with no server, credentials or external network access.
+import { mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 
@@ -33,8 +34,47 @@ const button = name => page.getByRole('button', { name, exact: true });
 const link = name => page.getByRole('link', { name, exact: true });
 const visible = text => page.getByText(text, { exact: true }).first().waitFor();
 try {
-  await page.goto(origin + '/demo');
+  async function capture(name) {
+    if (!process.argv.includes('--screenshots')) return;
+    await mkdir('docs/screenshots', { recursive: true });
+    await page.screenshot({ path: 'docs/screenshots/' + name + '.png', animations: 'disabled' });
+  }
+  await page.setViewportSize({ width: 1360, height: 880 });
+  await page.goto(origin);
+  await visible('Interactive preview');
+  await capture('home');
+  await button('A Stack').click();
+  await visible('Try again. Think of a line at a ticket counter.');
+  await button('B Queue').click();
+  await visible('Correct! A queue follows first in, first out.');
+  await button('Retry').click();
+  await button('Switch to dark mode').click();
+  await link('Explore architecture').click();
+  await visible('How ExamAI works');
+  await button('Switch to light mode').click();
+  await button('Review a flag').click();
+  await visible('Socket.IO · proctor:flag');
+  await capture('architecture');
+  await button('Grade an exam').click();
+  await visible('POST /api/attempts/{id}/submit');
+  await button('Save an answer').click();
+  await visible('PATCH /api/attempts/{id}/answer');
+  await link('Try live demo').click();
+  await link('Watch a proctoring simulation').click();
+  await button('Pause').click();
+  await button('Next alert').click();
+  await visible('Face missing from frame');
+  await button('Play alerts').click();
+  await visible('Sudden background noise');
+  await button('Next alert').click();
+  await visible('Second face detected');
+  await capture('proctor');
+  await page.reload();
+  await visible('Second face detected');
+  await button('Reset').click();
   await page.getByText('Try as Student').click();
+  await visible('Computer Science Quick Quiz');
+  await capture('student');
   await button('Try the 3-question quiz').click();
   await page.getByRole('checkbox').check();
   await button('Start Exam').click();
@@ -77,7 +117,17 @@ try {
   await button('Publish').waitFor();
   assert.deepEqual(await page.evaluate(() => [sessionStorage.examai_refresh, sessionStorage.examai_user]),
     ['existing-refresh', '{"id":"existing-user"}']);
+  // Leave the demo before testing the normal site without a stored login.
+  await page.evaluate(() => {
+    sessionStorage.removeItem('examai_refresh');
+    sessionStorage.removeItem('examai_user');
+  });
   await page.setViewportSize({ width: 375, height: 812 });
+  for (const [route, label] of [['/', 'Interactive preview'], ['/architecture', 'How ExamAI works'], ['/demo/admin/proctor', 'Play alerts']]) {
+    await page.goto(origin + route);
+    await visible(label);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Mobile overflow at ' + route);
+  }
   for (const route of ['/demo', '/demo/student', '/demo/admin']) {
     await page.goto(origin + route);
     await visible(route === '/demo' ? 'Try as Admin' : route === '/demo/student' ? 'Computer Science Quick Quiz' : 'Active Exams');
@@ -92,10 +142,6 @@ try {
   assert.equal(await page.evaluate(() => sessionStorage.getItem('unexpectedMedia')), null);
 
   // A demo in tab storage must never open protected routes outside /demo.
-  await page.evaluate(() => {
-    sessionStorage.removeItem('examai_refresh');
-    sessionStorage.removeItem('examai_user');
-  });
   await page.route('**/api/health', route => route.fulfill({ json: { database: 'connected' } }));
   await page.route('**/api/auth/options', route => route.fulfill({ json: { data: { email: true } } }));
   for (const route of ['/admin', '/student']) {
@@ -105,8 +151,18 @@ try {
   }
   await button('Create student account').click();
   await button('Send code').waitFor();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(origin);
+  await button('Admin Login').click();
+  await page.getByRole('button', { name: 'Administrator', pressed: true }).waitFor();
+  await page.goto(origin);
+  await button('Student Portal').click();
+  await page.getByRole('button', { name: 'Student', exact: true, pressed: true }).waitFor();
+  await page.goto(origin);
+  await button('Create student account').click();
+  await button('Send code').waitFor();
   assert.deepEqual(errors, []);
-  console.log('Demo passed: quiz, reload, grading, admin reports, proctoring, publishing, reset, mobile and session isolation.');
+  console.log('Demo passed: homepage, theme, architecture, alert playback, quiz, reload, grading, admin reports, proctoring, publishing, reset, mobile and session isolation.');
 } catch (error) {
   console.error(errors, page.url(), (await page.locator('body').innerText()).slice(0, 1100));
   throw error;

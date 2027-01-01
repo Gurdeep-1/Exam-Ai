@@ -44,7 +44,10 @@ export function useProctor(examId: string): UseProctorReturn {
           const name = demo.students.find(s => s.id === a.studentId)?.name ?? a.studentId;
           next.set(a.studentId, {
             studentId: a.studentId, name, flags: a.flags, joinedAt: new Date(a.startedAt), lastSeen: new Date(), isActive: true,
-            status: { faceDetected: 'off', eyeContact: 'off', audioNormal: 'off', tabFocus: a.flags.length ? 'warn' : 'ok',
+            status: {
+              faceDetected: a.flags.some(f => f.type === 'multiple_faces') ? 'flag' : a.flags.some(f => f.type === 'no_face') ? 'warn' : 'off',
+              eyeContact: 'off', audioNormal: a.flags.some(f => f.type === 'audio_spike') ? 'warn' : 'off',
+              tabFocus: a.flags.some(f => f.type === 'tab_switch') ? 'warn' : 'ok',
               flagCount: a.flags.length, integrityScore: Math.max(0, 100 - a.flags.length * 10) },
           });
         }
